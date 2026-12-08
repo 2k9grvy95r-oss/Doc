@@ -10,14 +10,51 @@ Bron: featuredocument van Qastan voor ACE Packaging (FITdoc, 28 oktober 2026), a
 
 ## 0. Vragen bij twijfel (basisregel, Nico 8/12/2026)
 
-Twijfelt het systeem ergens in de flow, dan gokt het niet en laat het niets wegvallen: het stelt een vraag die de gebruiker ter plekke oplost.
+Twijfelt het systeem ergens in de flow, dan gokt het niet en laat het niets wegvallen. Het stelt een vraag die de gebruiker ter plekke oplost. Het voorstel van het systeem staat erbij, maar telt nooit als antwoord.
 
-- De vraag staat waar de twijfel zit, met de passage gemarkeerd en wat het systeem denkt (met zekerheid).
-- Voorgestelde antwoorden plus vrij antwoord; het antwoord wordt meteen toegepast en gelogd (wie, wanneer).
-- Een antwoord kan als regel bewaard worden (bv. per leverancier), zodat de vraag niet terugkomt.
-- Lijst van open vragen per dossier en algemeen.
-- Een open vraag over een eis telt als niet beoordeeld: genereren wacht tot ze beantwoord is.
-- Toepassingen: regelgeving uitlezen, leveranciers-DoC analyseren, tegenstrijdigheid met het ERP, artikels koppelen, DoC samenstellen.
+### 0.1 Wat een vraag bevat
+
+| Veld | Inhoud |
+| --- | --- |
+| Waar | Dossier, leveranciers-DoC (versie), gegenereerde DoC, artikel of regelgeving |
+| Stap | De stap in de flow die de vraag stelde (zie 0.3) |
+| Soort | Keuze, Bevestigen, Aanvullen of Tegenstrijdigheid |
+| Vraag | Een korte zin in mensentaal, bv. "Geldt deze DoC ook voor warm vullen?" |
+| Bewijs | De gemarkeerde passage in het brondocument (pagina, plek) en/of de ERP-gegevens waarop de twijfel steunt |
+| Voorstel | Wat het systeem zelf zou kiezen, met de reden en de zekerheid. Nooit al ingevuld als antwoord. |
+| Opties | De voorgestelde antwoorden, en altijd een vrij antwoord |
+| Blokkeert | Ja: de stap kan niet verder. Nee: de stap gaat verder, de vraag blijft als waarschuwing staan. |
+| Antwoord | Het gekozen antwoord, wie, wanneer, en optioneel een toelichting |
+| Geldt ook voor | Optioneel: hetzelfde antwoord toepassen op andere artikels, dossiers of versies, of bewaren als regel (bv. per leverancier), zodat de vraag niet terugkomt |
+
+### 0.2 Regels
+
+1. **Geen stille gok.** Is het systeem niet zeker, dan komt er een vraag. Dat is zo als de AI een lage zekerheid geeft, als twee bronnen elkaar tegenspreken of als er iets ontbreekt.
+2. **Waar de vraag staat.** De vraag staat bij de plek waar de twijfel zit. Daarnaast is er een lijst "Open vragen" per dossier en een algemene lijst. In het overzicht (1.4) staat per dossier het aantal open vragen.
+3. **Blokkerend of niet.**
+   - Een vraag die de juistheid van de DoC raakt, blokkeert. Voorbeelden: de identiteit van het materiaal, voedselcontact, een limiet, een eis. Een open vraag over een eis telt als niet beoordeeld, dus genereren wacht tot ze beantwoord is.
+   - Een vraag over opmaak of volledigheid blokkeert niet. Ze komt als waarschuwing in het genereervenster (1.3).
+4. **Antwoord meteen toegepast en gelogd.** Het antwoord wordt meteen toegepast. De geschiedenis van het dossier toont wie het gaf, wanneer, wat het voorstel was en wat er gekozen werd.
+5. **Antwoorden worden onthouden en opnieuw getoetst.** Een antwoord geldt voor die versie van het brondocument. Bij een nieuwe versie (2.2) of een gewijzigde regelgeving (3.3) kijkt het systeem of het antwoord nog past. Zo niet, dan gaat de vraag opnieuw open, met het oude antwoord erbij.
+6. **Toewijzen.** Een vraag kan aan een collega toegewezen worden. Wie de vraag toewees, ziet wanneer ze beantwoord is.
+7. **Vraag aan de leverancier.** Kan niemand intern antwoorden, dan kan je de vraag markeren als "Vraag aan leverancier". De app maakt een tekst om te kopiëren of te mailen, en het dossier wacht op die vraag.
+
+### 0.3 Waar twijfel ontstaat (voorbeelden)
+
+| Stap | Voorbeeld van een vraag | Blokkeert |
+| --- | --- | --- |
+| Regelgeving uitlezen | "Is dit een vereiste of een toelichting? (art. 8, lid 2)" | Ja, voor die vereiste |
+| Amendement verwerken (3.3) | "Wijzigt dit amendement limiet FCM 1086 of voegt het een nieuwe toe?" | Ja, voor die regel |
+| Leveranciers-DoC lezen | "Deze tabel op pagina 2 kon niet gelezen worden. Plak een afbeelding of typ de waarden over." | Ja |
+| Leveranciers-DoC lezen | "Het document vermeldt twee materialen (PP en PE). Over welk materiaal gaat deze DoC?" | Ja |
+| Artikels koppelen (2.3) | "Deze DoC noemt 'NF-PP 40'. Bij welke artikels hoort ze? Voorstel: VP04127, VP04128 (zelfde leverancier, groep PP-deksels)." | Ja |
+| Tegenstrijdigheid met het ERP | "Het ERP zegt 'Niet voedingsgeschikt' voor HY00002, de leverancier zegt geschikt voor alle levensmiddelen. Wat klopt?" | Ja |
+| Tegenstrijdigheid met het ERP | "Volgens het ERP verloopt de migratietest op 31/12/2026. De DoC noemt geen datum. Overnemen?" | Nee |
+| Toetsing aan de regelgeving | "Voor warm vullen is geen migratietest aangetoond. Is warm vullen een beoogd gebruik?" | Ja, tot beantwoord. Daarna "voorwaardelijk voldaan" als het antwoord het gebruik beperkt. |
+| Toetsing aan de regelgeving | "Deze vereiste geldt pas vanaf 20/07/2028. Nu al toetsen?" | Nee |
+| DoC samenstellen (1.2) | "Hier noemt de leverancier zichzelf ('Nordfilm Oy'). Vervangen door 'the supplier'?" | Nee, standaard ja |
+| DoC samenstellen (1.2) | "De AI liet de handelsnaam 'NF-PP 40' weg. Akkoord?" | Nee |
+| Nieuwe versie (2.2) | "Bij de vorige versie was het antwoord 'enkel koude vulling'. Geldt dat nog?" | Ja |
 
 ## 1. Gegenereerde documenten (eigen DoC's)
 
@@ -50,7 +87,7 @@ Twijfelt het systeem ergens in de flow, dan gokt het niet en laat het niets wegv
 
 ## Gegevens uit het ERP
 
-- Productspecificatie: odisy `ItemMst` (omschrijving, vertalingen via adeq `Descrip`), `ItemEan`, specificaties via `ItemGrpS` met namen in `GrpSSpc` en waarden in `GrpSSpVl`.
+- Productspecificatie: odisy `ItemMst` (omschrijving, vertalingen via adeq `Descrip`), `ItemEan`, specificaties via `ItemGrpS` met namen in `GrpSSpc` en waarden in `GrpSSpVl`. De waardetekst staat in adeq `Descrip` via `GrpSSpVl.DescId`, tenzij `ItemGrpS.SpecVal` ingevuld is. Let op: sommige specificatienamen klinken als een waarde (bv. spec 430 "NIET voedselgeschikt"), dus beslis altijd op de waarde.
 - Artikelgroepen (2.3): `Group1`-`Group4` in `ItemMst`. Leverancier per artikel: `SuppItem`.
 - Extra controle naast de leveranciers-DoC: adeq `AddInfo` per leveranciersartikel (labels in `AddDef`): status, VVO-opmerking, "Geschikt voor", ja/nee per verordening, migratielimieten, vervaldatums.
 
