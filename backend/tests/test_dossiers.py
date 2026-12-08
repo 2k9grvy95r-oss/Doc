@@ -156,3 +156,19 @@ def test_analysis_error_is_shown(client, user_headers):
                     files=[("files", ("a.pdf", b"%PDF", "application/pdf"))])
     doc = client.get(f"/api/documents/{r.json()['id']}", headers=user_headers).json()
     assert doc["status"] == "fout" and "AI weg" in doc["error"]
+
+
+def test_supplier_items_with_checkboxes(client, user_headers):
+    assert client.get("/api/suppliers?q=silver", headers=user_headers).json()[0]["supplier_num"] == "1001"
+    a = client.post("/api/dossiers", json={"supplier_name": "Silver Plastics GmbH", "supplier_num": "1001", "name": "PP"},
+                    headers=user_headers).json()
+    b = client.post("/api/dossiers", json={"supplier_name": "Silver Plastics GmbH", "supplier_num": "1001", "name": "PET"},
+                    headers=user_headers).json()
+    r = client.put(f"/api/dossiers/{a['id']}/items", json={"item_nums": ["DEMO-1001"]}, headers=user_headers)
+    assert [i["item_num"] for i in r.json()["items"]] == ["DEMO-1001"]
+    items = client.get(f"/api/dossiers/{b['id']}/supplier-items", headers=user_headers).json()
+    assert {i["item_num"]: i["dossiers"] for i in items} == {"DEMO-1001": ["PP"], "DEMO-1002": []}
+    bad = client.put(f"/api/dossiers/{b['id']}/items", json={"item_nums": ["DEMO-2001"]}, headers=user_headers)
+    assert bad.status_code == 400  # artikel van een andere leverancier
+    r = client.put(f"/api/dossiers/{a['id']}/items", json={"item_nums": []}, headers=user_headers)
+    assert r.json()["items"] == []

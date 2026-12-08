@@ -72,3 +72,5 @@ label.inline { display: inline; color: #1f6feb; cursor: pointer; }
 td.editable { cursor: text; }
 td.editable:hover { background: #f6fbff; }
 table.fields td { vertical-align: top; }
+.picker { border: 1px solid #e3e5e8; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.picker-list { max-height: 420px; overflow: auto; margin-bottom: 8px; }

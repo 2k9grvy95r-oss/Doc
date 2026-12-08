@@ -41,7 +41,7 @@ import re
 import time
 from contextlib import contextmanager
 
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging
+from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging, SupplierItem, SupplierSummary
 from .base import ErpError
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -98,6 +98,8 @@ class OdbcErp:
     DISTINCT_TTL_SECONDS = 3600
     # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
     _WARM_KEYS = [("odisy", "ItemEan", "RecCode"), ("odisy", "ItemGrpS", "RecCode"), ("odisy", "ItemUnit", "RecCode"),
+                  ("odisy", "Supplier", "RecCode"), ("odisy", "Supplier", "Company"),
+                  ("odisy", "SuppItem", "RecCode"), ("odisy", "SuppItem", "Company"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
 
     def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
@@ -253,6 +255,80 @@ class OdbcErp:
             with self._cursor(self._adeq_conn_str) as cur:
                 cur.execute(f'SELECT TOP 1 "DescId" FROM {self._table("Descrip")}')
                 cur.fetchall()
+
+    def _index_filter(self, cur, table: str) -> tuple[str, list]:
+        """RecCode en Company IN (alle waarden), zodat OpenEdge de index gebruikt.
+
+        Leveranciersgegevens staan onder Company "ACE", artikels onder een lege Company;
+        daarom filteren we hier niet op ERP_COMPANY.
+        """
+        rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", table, "RecCode"))
+        co_sql, co = self._in("Company", self._distinct(cur, "odisy", table, "Company"))
+        return f"{rc_sql} AND {co_sql}", rc + co
+
+    def search_suppliers(self, query: str, limit: int = 50) -> list[SupplierSummary]:
+        limit = max(1, min(int(limit), 200))
+        q = query.strip().upper()
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "Supplier")
+            sql = f'SELECT TOP {limit} "SupplNum", "Name", "BlockOrd" FROM {self._table("Supplier")} WHERE {where}'
+            if q.isdigit():
+                sql += ' AND "SupplNum" = ?'
+                params.append(int(q))
+            elif q:
+                sql += ' AND UPPER("Name") LIKE ?'
+                params.append(f"%{q}%")
+            cur.execute(sql + ' ORDER BY "Name"', *params)
+            rows = cur.fetchall()
+        seen, out = set(), []
+        for num, name, blocked in rows:
+            if _s(num) and _s(num) not in seen:
+                seen.add(_s(num))
+                out.append(SupplierSummary(supplier_num=_s(num), name=_s(name), blocked=bool(blocked)))
+        return out
+
+    def supplier_items(self, supplier_num: str) -> list[SupplierItem]:
+        num = _int(supplier_num)
+        if num is None:
+            return []
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "SuppItem")
+            cur.execute(
+                f'SELECT "ItemNum", "SuppItmNum", "Desc1", "Group1", "Group2", "Group3", "Group4" '
+                f'FROM {self._table("SuppItem")} WHERE {where} AND "SupplNum" = ?',
+                *params, num,
+            )
+            rows = [r for r in cur.fetchall() if _s(r[0])]
+            items: dict[str, SupplierItem] = {}
+            for r in rows:
+                items.setdefault(_s(r[0]), SupplierItem(
+                    item_num=_s(r[0]), supplier_item_num=_s(r[1]), supplier_description=_s(r[2]),
+                    groups=[_s(g) for g in r[3:7]],
+                ))
+            # Omschrijving van ACE; artikels die niet (meer) in ItemMst staan, vallen weg.
+            nums = sorted(items)
+            known: dict[str, tuple] = {}
+            for start in range(0, len(nums), 200):
+                chunk = nums[start:start + 200]
+                in_sql, in_params = self._in("ItemNum", chunk)
+                cur.execute(
+                    f'SELECT "ItemNum", "DescTxt1", "Group1", "Group2", "Group3", "Group4", "DescId1" '
+                    f'FROM {self._table("ItemMst")} '
+                    f'WHERE "RecCode" = \'\' AND "Company" = ? AND {in_sql}',
+                    self._company, *in_params,
+                )
+                known.update({_s(r[0]): r for r in cur.fetchall()})
+        texts = self._descriptions([r[6] for r in known.values()])
+        out = []
+        for num_, item in sorted(items.items()):
+            row = known.get(num_)
+            if row is None:
+                continue
+            item.description = _s(row[1]) or texts.get(_int(row[6]), {}).get(self._language, "") or item.supplier_description
+            if not any(item.groups):
+                item.groups = [_s(g) for g in row[2:6]]
+            out.append(item)
+        return out
 
     def search_articles(self, query: str, limit: int = 50) -> list[ArticleSummary]:
         """Artikels waarvan de code met de zoekterm begint eerst, daarna de rest."""

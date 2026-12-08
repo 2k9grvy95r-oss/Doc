@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,6 +12,7 @@ from ..db import get_db, get_session_factory
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..models import Dossier, DossierItem, Question, Requirement, SupplierDoc, SupplierFile, User
+from ..schemas import SupplierSummary
 from ..security import get_current_user
 from .common import get_ai_factory, read_upload
 from .templates import download_response
@@ -34,6 +35,19 @@ class DossierUpdate(BaseModel):
 
 class ItemIn(BaseModel):
     item_num: str = Field(min_length=1, max_length=50)
+
+
+class ItemSelection(BaseModel):
+    item_nums: list[str] = Field(max_length=5000)
+
+
+class SupplierItemOut(BaseModel):
+    item_num: str
+    description: str
+    supplier_item_num: str
+    supplier_description: str
+    groups: list[str]
+    dossiers: list[str]  # andere dossiers van deze leverancier waarin het artikel al zit
 
 
 class QuestionOut(BaseModel):
@@ -171,6 +185,59 @@ def _get_doc(db: Session, doc_id: int) -> SupplierDoc:
     if doc is None:
         raise HTTPException(status_code=404, detail="Document niet gevonden")
     return doc
+
+
+def _erp_call(fn, *args):
+    try:
+        return fn(*args)
+    except ErpError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@router.get("/suppliers", response_model=list[SupplierSummary])
+def search_suppliers(q: str = Query("", max_length=100), erp: ErpSource = Depends(get_erp)):
+    return _erp_call(erp.search_suppliers, q, 50)
+
+
+@router.get("/dossiers/{dossier_id}/supplier-items", response_model=list[SupplierItemOut])
+def supplier_items(dossier_id: int, db: Session = Depends(get_db), erp: ErpSource = Depends(get_erp)):
+    """Alle artikels die ACE bij de leverancier van dit dossier koopt, met de dossiers waar ze al in zitten."""
+    d = _get_dossier(db, dossier_id)
+    if not d.supplier_num:
+        raise HTTPException(status_code=400, detail="Dit dossier is niet aan een leverancier uit het ERP gekoppeld")
+    others = db.scalars(
+        select(Dossier).where(Dossier.supplier_num == d.supplier_num, Dossier.id != d.id, Dossier.archived.is_(False))
+    ).all()
+    where: dict[str, list[str]] = {}
+    for o in others:
+        for i in o.items:
+            where.setdefault(i.item_num, []).append(o.name)
+    return [
+        SupplierItemOut(**item.model_dump(), dossiers=where.get(item.item_num, []))
+        for item in _erp_call(erp.supplier_items, d.supplier_num)
+    ]
+
+
+@router.put("/dossiers/{dossier_id}/items", response_model=DossierDetail)
+def set_items(dossier_id: int, body: ItemSelection, db: Session = Depends(get_db), erp: ErpSource = Depends(get_erp)):
+    """De aangevinkte artikels van de leverancier worden de artikels van dit dossier."""
+    d = _get_dossier(db, dossier_id)
+    if not d.supplier_num:
+        raise HTTPException(status_code=400, detail="Dit dossier is niet aan een leverancier uit het ERP gekoppeld")
+    available = {i.item_num: i for i in _erp_call(erp.supplier_items, d.supplier_num)}
+    wanted = set(body.item_nums)
+    unknown = wanted - set(available) - {i.item_num for i in d.items}
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Niet van deze leverancier: {', '.join(sorted(unknown))}")
+    for i in list(d.items):
+        if i.item_num not in wanted:
+            d.items.remove(i)
+    present = {i.item_num for i in d.items}
+    for num in sorted(wanted - present):
+        d.items.append(DossierItem(item_num=num, description=available[num].description[:255]))
+    db.commit()
+    db.refresh(d)
+    return _dossier_detail(d)
 
 
 @router.get("/dossiers", response_model=list[DossierOut])

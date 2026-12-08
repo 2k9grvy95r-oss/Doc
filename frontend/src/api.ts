@@ -203,8 +203,21 @@ export type DossierDetail = Dossier & { items: { item_num: string; description: 
 
 export const listDossiers = (archived = false) => request<Dossier[]>(`/api/dossiers?archived=${archived}`)
 export const getDossier = (id: number) => request<DossierDetail>(`/api/dossiers/${id}`)
-export const createDossier = (supplier_name: string, name: string) =>
-  request<DossierDetail>('/api/dossiers', json('POST', { supplier_name, name }))
+export const createDossier = (supplier_name: string, supplier_num: string, name: string) =>
+  request<DossierDetail>('/api/dossiers', json('POST', { supplier_name, supplier_num, name }))
+export type SupplierSummary = { supplier_num: string; name: string; blocked: boolean }
+export type SupplierItem = {
+  item_num: string
+  description: string
+  supplier_item_num: string
+  supplier_description: string
+  groups: string[]
+  dossiers: string[]
+}
+export const searchSuppliers = (q: string) => request<SupplierSummary[]>(`/api/suppliers?q=${encodeURIComponent(q)}`)
+export const supplierItems = (dossierId: number) => request<SupplierItem[]>(`/api/dossiers/${dossierId}/supplier-items`)
+export const setItems = (dossierId: number, item_nums: string[]) =>
+  request<DossierDetail>(`/api/dossiers/${dossierId}/items`, json('PUT', { item_nums }))
 export const updateDossier = (id: number, data: Partial<Dossier>) =>
   request<DossierDetail>(`/api/dossiers/${id}`, json('PATCH', data))
 export const addItem = (id: number, item_num: string) =>

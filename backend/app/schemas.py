@@ -39,6 +39,22 @@ class ArticleSpec(BaseModel):
     values: dict[str, str] = {}
 
 
+class SupplierSummary(BaseModel):
+    supplier_num: str
+    name: str
+    blocked: bool = False
+
+
+class SupplierItem(BaseModel):
+    """Een ACE-artikel dat bij een leverancier gekocht wordt (odisy SuppItem)."""
+
+    item_num: str
+    description: str = ""
+    supplier_item_num: str = ""
+    supplier_description: str = ""
+    groups: list[str] = []
+
+
 class Packaging(BaseModel):
     """De verpakkingseenheid (ItemUnit met eenheid VERP) in het ERP."""
 

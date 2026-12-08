@@ -276,6 +276,105 @@ function DocumentView({ docId, items, onChanged }: { docId: number; items: { ite
   )
 }
 
+function ItemPicker({ d, onSaved, onClose }: { d: api.DossierDetail; onSaved: (d: api.DossierDetail) => void; onClose: () => void }) {
+  const [items, setItems] = useState<api.SupplierItem[] | null>(null)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [filter, setFilter] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api.supplierItems(d.id).then(
+      (list) => {
+        setItems(list)
+        const current = new Set(d.items.map((i) => i.item_num))
+        // Eerste keer: alles aanvinken wat nog in geen ander dossier van deze leverancier zit.
+        setChecked(current.size ? current : new Set(list.filter((i) => i.dossiers.length === 0).map((i) => i.item_num)))
+      },
+      (err) => setError(errorText(err, 'Ophalen uit het ERP mislukt')),
+    )
+  }, [d.id, d.items])
+
+  const q = filter.trim().toUpperCase()
+  const visible = (items ?? []).filter(
+    (i) => !q || [i.item_num, i.description, i.supplier_item_num, i.supplier_description, ...i.groups].some((x) => x.toUpperCase().includes(q)),
+  )
+  const toggle = (num: string, on: boolean) =>
+    setChecked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(num)
+      else next.delete(num)
+      return next
+    })
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      onSaved(await api.setItems(d.id, [...checked]))
+      onClose()
+    } catch (err) {
+      setError(errorText(err, 'Opslaan mislukt'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="picker">
+      <h3>Artikels van {d.supplier_name} uit het ERP</h3>
+      {error && <p className="error">{error}</p>}
+      {!items && !error && <p className="muted">Ophalen uit het ERP…</p>}
+      {items && (
+        <>
+          <div className="search">
+            <input placeholder="Filter op nummer, omschrijving of groep" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <button className="secondary" onClick={() => visible.forEach((i) => toggle(i.item_num, true))}>
+              Alles aan
+            </button>
+            <button className="secondary" onClick={() => visible.forEach((i) => toggle(i.item_num, false))}>
+              Alles uit
+            </button>
+          </div>
+          <p className="muted">
+            {checked.size} van {items.length} artikels aangevinkt
+          </p>
+          <div className="picker-list">
+            <table>
+              <tbody>
+                {visible.map((i) => (
+                  <tr key={i.item_num} onClick={() => toggle(i.item_num, !checked.has(i.item_num))}>
+                    <td>
+                      <input type="checkbox" checked={checked.has(i.item_num)} readOnly />
+                    </td>
+                    <td className="nowrap">{i.item_num}</td>
+                    <td>
+                      {i.description}
+                      <div className="muted small">
+                        {[i.supplier_item_num, i.supplier_description].filter(Boolean).join(' · ')}
+                        {i.dossiers.length > 0 && <span className="badge twijfel">ook in: {i.dossiers.join(', ')}</span>}
+                      </div>
+                    </td>
+                    <td className="muted small">{i.groups.filter(Boolean).join(' / ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="buttons">
+            <button onClick={save} disabled={busy}>
+              {busy ? 'Bezig…' : 'Opslaan'}
+            </button>
+            <button className="link" onClick={onClose}>
+              Annuleren
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function DossierView({ id, onChanged, onOpenDoc }: { id: number; onChanged: () => void; onOpenDoc: (docId: number, items: { item_num: string }[]) => void }) {
   const [d, setD] = useState<api.DossierDetail | null>(null)
   const setDocId = (docId: number) => d && onOpenDoc(docId, d.items)
@@ -283,6 +382,7 @@ function DossierView({ id, onChanged, onOpenDoc }: { id: number; onChanged: () =
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState(false)
+  const [picking, setPicking] = useState(false)
   const load = useCallback(() => {
     api.getDossier(id).then(setD, (err) => setError(errorText(err, 'Laden mislukt')))
   }, [id])
@@ -366,8 +466,16 @@ function DossierView({ id, onChanged, onOpenDoc }: { id: number; onChanged: () =
         </tbody>
       </table>
       <h3>Artikels van ACE in dit dossier</h3>
+      {d.supplier_num &&
+        (picking ? (
+          <ItemPicker d={d} onSaved={(r) => { setD(r); onChanged() }} onClose={() => setPicking(false)} />
+        ) : (
+          <p>
+            <button onClick={() => setPicking(true)}>Artikels van de leverancier kiezen</button>
+          </p>
+        ))}
       <form className="search" onSubmit={(e: FormEvent) => { e.preventDefault(); run(() => api.addItem(id, item), (r) => { setD(r); setItem(''); onChanged() }) }}>
-        <input placeholder="Artikelnummer" value={item} onChange={(e) => setItem(e.target.value)} />
+        <input placeholder="Of voeg een artikelnummer toe" value={item} onChange={(e) => setItem(e.target.value)} />
         <button disabled={busy || !item.trim()}>Toevoegen</button>
       </form>
       <table>
@@ -399,7 +507,9 @@ export default function Dossiers() {
   const [archived, setArchived] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
   const [openDoc, setOpenDoc] = useState<{ id: number; items: { item_num: string }[] } | null>(null)
-  const [supplier, setSupplier] = useState('')
+  const [supplier, setSupplier] = useState<api.SupplierSummary | null>(null)
+  const [supplierQuery, setSupplierQuery] = useState('')
+  const [supplierHits, setSupplierHits] = useState<api.SupplierSummary[]>([])
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const load = useCallback(() => {
@@ -410,8 +520,11 @@ export default function Dossiers() {
   async function create(e: FormEvent) {
     e.preventDefault()
     try {
-      const d = await api.createDossier(supplier, name)
-      setSupplier('')
+      if (!supplier) return
+      const d = await api.createDossier(supplier.name, supplier.supplier_num, name)
+      setSupplier(null)
+      setSupplierQuery('')
+      setSupplierHits([])
       setName('')
       load()
       setSelected(d.id)
@@ -474,15 +587,51 @@ export default function Dossiers() {
         </section>
         <form className="card stack" onSubmit={create}>
           <h3>Nieuw dossier</h3>
-          <label>
-            Leverancier
-            <input value={supplier} onChange={(e) => setSupplier(e.target.value)} required />
-          </label>
+          {supplier ? (
+            <p>
+              Leverancier: <strong>{supplier.name}</strong> ({supplier.supplier_num}){' '}
+              <button type="button" className="link" onClick={() => setSupplier(null)}>
+                wijzigen
+              </button>
+            </p>
+          ) : (
+            <>
+              <label>
+                Leverancier (uit het ERP)
+                <div className="search">
+                  <input value={supplierQuery} onChange={(e) => setSupplierQuery(e.target.value)} placeholder="Naam of nummer" />
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      api.searchSuppliers(supplierQuery).then(setSupplierHits, (err) => setError(errorText(err, 'Zoeken mislukt')))
+                    }
+                  >
+                    Zoeken
+                  </button>
+                </div>
+              </label>
+              {supplierHits.length > 0 && (
+                <table>
+                  <tbody>
+                    {supplierHits.map((s) => (
+                      <tr key={s.supplier_num} onClick={() => setSupplier(s)}>
+                        <td>{s.supplier_num}</td>
+                        <td>
+                          {s.name} {s.blocked && <span className="badge niet_voldaan">geblokkeerd</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          )}
           <label>
             Naam van het dossier
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="bv. PP schalen" required />
           </label>
-          <button>Aanmaken</button>
+          <button disabled={!supplier}>Aanmaken</button>
         </form>
       </div>
       {selected && (

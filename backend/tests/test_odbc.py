@@ -170,9 +170,30 @@ def test_distinct_values_are_cached(fake_pyodbc):
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 5
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 9
     fake_pyodbc.log.clear()
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
     erp.refresh()  # nog niet verlopen: niets opnieuw ophalen
     assert not any("SELECT DISTINCT" in q for q, _ in fake_pyodbc.log)
+
+
+def test_suppliers_and_their_items(fake_pyodbc):
+    fake_pyodbc.results['FROM PUB."Supplier"'] = [(1001, "Silver Plastics GmbH ", 0), (1001, "dubbel", 0)]
+    fake_pyodbc.results['FROM PUB."SuppItem"'] = [
+        ("HY00002", "SP-1", "PP tray", "VERP", "", "", ""),
+        ("WEG", "SP-2", "bestaat niet meer", "", "", "", ""),
+        ("", "SP-3", "zonder artikel", "", "", "", ""),
+    ]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("HY00002", "", "VERP", "PP", "", "", 580)]
+    fake_pyodbc.results['FROM PUB."Descrip"'] = [(580, "PP schaal", "N")]
+    erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
+    hits = erp.search_suppliers("silver")
+    assert [(h.supplier_num, h.name) for h in hits] == [("1001", "Silver Plastics GmbH")]
+    sql, params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."Supplier"' in q and "DISTINCT" not in q)
+    assert '"Company" IN' in sql and params[-1] == "%SILVER%"
+    items = erp.supplier_items("1001")
+    assert [(i.item_num, i.description, i.supplier_item_num) for i in items] == [("HY00002", "PP schaal", "SP-1")]
+    sql, params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."SuppItem"' in q and "DISTINCT" not in q)
+    assert params[-1] == 1001
+    assert erp.supplier_items("abc") == []

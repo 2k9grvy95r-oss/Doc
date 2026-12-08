@@ -1,4 +1,4 @@
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging
+from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging, SupplierItem, SupplierSummary
 
 _ARTICLES = [
     ArticleDetail(
@@ -49,6 +49,19 @@ _ARTICLES = [
 ]
 
 
+_SUPPLIERS = [SupplierSummary(supplier_num="1001", name="Silver Plastics GmbH"),
+              SupplierSummary(supplier_num="1002", name="Karton NV")]
+_SUPPLIER_ITEMS = {
+    "1001": [
+        SupplierItem(item_num="DEMO-1001", description="PP bakje 500 ml transparant", supplier_item_num="SP-500",
+                     supplier_description="PP tray 500ml", groups=["VERP", "PP", "", ""]),
+        SupplierItem(item_num="DEMO-1002", description="PET folie 40 micron", supplier_item_num="SP-F40",
+                     supplier_description="PET film", groups=["VERP", "PET", "", ""]),
+    ],
+    "1002": [SupplierItem(item_num="DEMO-2001", description="Kartonnen doos 40x30x20", groups=["VERP", "KARTON", "", ""])],
+}
+
+
 class DemoErp:
     """Vaste testgegevens, zodat de app werkt zonder verbinding met het ERP."""
 
@@ -63,6 +76,13 @@ class DemoErp:
 
     def get_article(self, item_num: str) -> ArticleDetail | None:
         return next((a for a in _ARTICLES if a.item_num == item_num), None)
+
+    def search_suppliers(self, query: str, limit: int = 50) -> list[SupplierSummary]:
+        q = query.strip().upper()
+        return [s for s in _SUPPLIERS if not q or q in s.name.upper() or q == s.supplier_num][:limit]
+
+    def supplier_items(self, supplier_num: str) -> list[SupplierItem]:
+        return list(_SUPPLIER_ITEMS.get(supplier_num, []))
 
     def ping(self) -> None:
         return None
