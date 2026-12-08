@@ -1,12 +1,41 @@
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .erp import get_erp
 from .routes import articles, auth, health, users
 
-app = FastAPI(title="DoC-app", version="0.1.0")
+log = logging.getLogger("docapp")
+
+
+def _keep_erp_cache_warm(stop: threading.Event) -> None:
+    """Haal de ERP-indexwaarden op bij het starten en vernieuw ze elk uur op de achtergrond."""
+    erp = get_erp()
+    refresh = getattr(erp, "refresh", None)
+    if refresh is None:
+        return
+    while not stop.is_set():
+        try:
+            refresh()
+        except Exception:  # het ERP kan even onbereikbaar zijn; later opnieuw
+            log.exception("ERP-cache vernieuwen mislukt")
+        stop.wait(300)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=_keep_erp_cache_warm, args=(stop,), daemon=True, name="erp-cache").start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="DoC-app", version="0.1.0", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(articles.router)

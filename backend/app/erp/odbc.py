@@ -76,17 +76,39 @@ class OdbcErp:
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 
     DISTINCT_TTL_SECONDS = 3600
+    # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
+    _WARM_KEYS = [("odisy", "ItemEan", "RecCode"), ("odisy", "ItemGrpS", "RecCode"),
+                  ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
+
+    def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
+        cur.execute(f'SELECT DISTINCT "{column}" FROM {self._table(table)}')
+        return sorted({"" if r[0] is None else str(r[0]) for r in cur.fetchall()})
 
     def _distinct(self, cur, conn_key: str, table: str, column: str) -> list[str]:
-        """Alle waarden van een (index)kolom, gecachet; nodig om de index te kunnen gebruiken."""
+        """Alle waarden van een (index)kolom, gecachet; nodig om de index te kunnen gebruiken.
+
+        Een verlopen waarde blijft bruikbaar tot refresh() ze vernieuwt, zodat een gebruiker
+        nooit op het ophalen moet wachten (behalve als de cache nog helemaal leeg is).
+        """
         cache_key = (conn_key, table, column)
         hit = self._distinct_cache.get(cache_key)
-        if hit and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
+        if hit:
             return hit[1]
-        cur.execute(f'SELECT DISTINCT "{column}" FROM {self._table(table)}')
-        values = sorted({"" if r[0] is None else str(r[0]) for r in cur.fetchall()})
+        values = self._fetch_distinct(cur, table, column)
         self._distinct_cache[cache_key] = (time.monotonic(), values)
         return values
+
+    def refresh(self, force: bool = False) -> None:
+        """Haal de RecCode/Company-waarden op of vernieuw ze (voor gebruik op de achtergrond)."""
+        for conn_key, table, column in self._WARM_KEYS:
+            if conn_key == "adeq" and not self._adeq_conn_str:
+                continue
+            hit = self._distinct_cache.get((conn_key, table, column))
+            if hit and not force and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
+                continue
+            with self._cursor(self._adeq_conn_str if conn_key == "adeq" else None) as cur:
+                values = self._fetch_distinct(cur, table, column)
+            self._distinct_cache[(conn_key, table, column)] = (time.monotonic(), values)
 
     def _in(self, column: str, values: list) -> tuple[str, list]:
         return f'"{column}" IN ({", ".join("?" for _ in values)})', list(values)
@@ -184,18 +206,28 @@ class OdbcErp:
                 cur.fetchall()
 
     def search_articles(self, query: str, limit: int = 50) -> list[ArticleSummary]:
+        """Artikels waarvan de code met de zoekterm begint eerst, daarna de rest."""
         limit = max(1, min(int(limit), 200))
-        like = f"%{query.strip().upper()}%"
-        sql = (
-            f'SELECT TOP {limit} "ItemNum", "DescTxt1", "DescTxt2", '
-            f'"Group1", "Group2", "Group3", "Group4" '
-            f'FROM {self._table("ItemMst")} '
-            f'WHERE "RecCode" = \'\' AND "Company" = ? AND (UPPER("ItemNum") LIKE ? OR UPPER("DescTxt1") LIKE ?) '
-            f'ORDER BY "ItemNum"'
-        )
+        q = query.strip().upper()
+        cols = '"ItemNum", "DescTxt1", "DescTxt2", "Group1", "Group2", "Group3", "Group4"'
+        base = f'FROM {self._table("ItemMst")} WHERE "RecCode" = \'\' AND "Company" = ? '
         with self._cursor() as cur:
-            cur.execute(sql, self._company, like, like)
-            rows = cur.fetchall()
+            cur.execute(
+                f'SELECT TOP {limit} {cols} {base}AND UPPER("ItemNum") LIKE ? ORDER BY "ItemNum"',
+                self._company,
+                f"{q}%",
+            )
+            rows = list(cur.fetchall())
+            if len(rows) < limit:
+                cur.execute(
+                    f'SELECT TOP {limit} {cols} {base}'
+                    f'AND (UPPER("ItemNum") LIKE ? OR UPPER("DescTxt1") LIKE ?) ORDER BY "ItemNum"',
+                    self._company,
+                    f"%{q}%",
+                    f"%{q}%",
+                )
+                seen = {_s(r[0]) for r in rows}
+                rows += [r for r in cur.fetchall() if _s(r[0]) not in seen]
         return [
             ArticleSummary(
                 item_num=_s(r[0]),
@@ -203,7 +235,7 @@ class OdbcErp:
                 description2=_s(r[2]),
                 groups=[_s(g) for g in r[3:7]],
             )
-            for r in rows
+            for r in rows[:limit]
         ]
 
     def get_article(self, item_num: str) -> ArticleDetail | None:

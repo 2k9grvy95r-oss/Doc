@@ -72,9 +72,11 @@ def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1  ", "Bakje ", None, "VERP", "PP", "", "")]
     erp = OdbcErp("DSN=x", company="001")
     hits = erp.search_articles("bak'; DROP", limit=10)
-    assert hits[0].item_num == "A1"
+    assert [h.item_num for h in hits] == ["A1"]  # geen dubbels uit de twee zoekrondes
     assert hits[0].description2 == ""
-    sql, params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."ItemMst"' in q)
+    prefix_sql, prefix_params = [(q, p) for q, p in fake_pyodbc.log if 'PUB."ItemMst"' in q][0]
+    assert prefix_params == ("001", "BAK'; DROP%")
+    sql, params = [(q, p) for q, p in fake_pyodbc.log if 'PUB."ItemMst"' in q][1]
     assert "TOP 10" in sql and "DROP" not in sql
     assert params == ("001", "%BAK'; DROP%", "%BAK'; DROP%")
     assert "\"RecCode\" = ''" in sql
@@ -149,3 +151,14 @@ def test_distinct_values_are_cached(fake_pyodbc):
     erp.get_article("A1")
     distinct = [q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]
     assert len(distinct) == 2  # ItemEan en ItemGrpS, elk maar een keer
+
+
+def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
+    erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
+    erp.refresh()
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 4
+    fake_pyodbc.log.clear()
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    erp.get_article("A1")
+    erp.refresh()  # nog niet verlopen: niets opnieuw ophalen
+    assert not any("SELECT DISTINCT" in q for q, _ in fake_pyodbc.log)
