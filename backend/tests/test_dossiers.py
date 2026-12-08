@@ -11,7 +11,7 @@ from app.ai import (
 )
 from app.main import app
 from app.routes.common import get_ai_factory
-from tests.test_templates import make_template, text_of
+from test_templates import make_template, text_of
 
 
 class FakeAi:
