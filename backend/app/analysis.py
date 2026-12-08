@@ -10,12 +10,13 @@ from datetime import date, datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .ai import AiClient, InputFile
+from .ai import AiClient, InputFile, RequirementList, SupplierAnalysis
 from .models import Question, Regulation, Requirement, SupplierDoc
 
 log = logging.getLogger("docapp.analysis")
 
-AiFactory = Callable[[], AiClient]
+# None = handmatige modus (geen API-sleutel): het antwoord komt uit Claude Desktop.
+AiFactory = Callable[[], AiClient] | None
 
 
 def regulation_state(reg: Regulation, today: date | None = None) -> str:
@@ -33,6 +34,10 @@ def extract_regulation(factory: sessionmaker, ai_factory: AiFactory, regulation_
         reg = db.get(Regulation, regulation_id)
         if reg is None:
             return
+        if ai_factory is None:
+            reg.status, reg.error = "handmatig", ""
+            db.commit()
+            return
         reg.status, reg.error = "bezig", ""
         db.commit()
         try:
@@ -45,19 +50,23 @@ def extract_regulation(factory: sessionmaker, ai_factory: AiFactory, regulation_
             reg.status, reg.error = "fout", str(exc)
             db.commit()
             return
-        # Aangepaste ernst van gebruikers behouden voor eisen met dezelfde code.
-        kept = {r.code: (r.severity, r.severity_note) for r in reg.requirements if r.severity_note}
-        reg.requirements.clear()
-        for d in result.requirements:
-            sev, note = kept.get(d.code, (d.severity, ""))
-            reg.requirements.append(Requirement(
-                code=d.code, title=d.title, text=d.text, citation=d.citation,
-                ai_severity=d.severity, severity=sev, severity_note=note,
-            ))
-        if not reg.reference:
-            reg.reference = result.reference
-        reg.status = "klaar"
-        db.commit()
+        apply_requirements(db, reg, result)
+
+
+def apply_requirements(db: Session, reg: Regulation, result: RequirementList) -> None:
+    """Eisen opslaan; een door gebruikers aangepaste ernst blijft behouden voor eisen met dezelfde code."""
+    kept = {r.code: (r.severity, r.severity_note) for r in reg.requirements if r.severity_note}
+    reg.requirements.clear()
+    for d in result.requirements:
+        sev, note = kept.get(d.code, (d.severity, ""))
+        reg.requirements.append(Requirement(
+            code=d.code, title=d.title, text=d.text, citation=d.citation,
+            ai_severity=d.severity, severity=sev, severity_note=note,
+        ))
+    if not reg.reference:
+        reg.reference = result.reference
+    reg.status = "klaar"
+    db.commit()
 
 
 def _media(filename: str) -> str:
@@ -86,13 +95,13 @@ def analyze_document(factory: sessionmaker, ai_factory: AiFactory, doc_id: int) 
         doc = db.get(SupplierDoc, doc_id)
         if doc is None:
             return
+        if ai_factory is None:
+            doc.status, doc.error = "handmatig", ""
+            db.commit()
+            return
         doc.status, doc.error = "bezig", ""
         db.commit()
-        answers = [
-            {"topic": q.topic, "question": q.question, "answer": q.answer}
-            for q in doc.questions if q.answer
-        ]
-        articles = [{"item_num": i.item_num, "description": i.description} for i in doc.dossier.items]
+        answers, articles = analysis_inputs(doc)
         files = [InputFile(filename=f.filename, media_type=f.media_type, content=f.content) for f in doc.files]
         try:
             result = ai_factory().analyze_supplier_doc(files, active_requirements(db), answers, articles)
@@ -101,15 +110,25 @@ def analyze_document(factory: sessionmaker, ai_factory: AiFactory, doc_id: int) 
             doc.status, doc.error = "fout", str(exc)
             db.commit()
             return
-        doc.analysis = result.model_dump_json()
-        doc.analyzed_at = datetime.now(timezone.utc)
-        # Beantwoorde vragen blijven; open vragen worden vervangen door de nieuwe.
-        for q in [q for q in doc.questions if not q.answer]:
-            doc.questions.remove(q)
-        for q in result.questions:
-            doc.questions.append(Question(topic=q.topic, question=q.question, options=json.dumps(q.options, ensure_ascii=False)))
-        doc.status = "klaar"
-        db.commit()
+        apply_analysis(db, doc, result)
+
+
+def analysis_inputs(doc: SupplierDoc) -> tuple[list[dict], list[dict]]:
+    answers = [{"topic": q.topic, "question": q.question, "answer": q.answer} for q in doc.questions if q.answer]
+    articles = [{"item_num": i.item_num, "description": i.description} for i in doc.dossier.items]
+    return answers, articles
+
+
+def apply_analysis(db: Session, doc: SupplierDoc, result: SupplierAnalysis) -> None:
+    doc.analysis = result.model_dump_json()
+    doc.analyzed_at = datetime.now(timezone.utc)
+    # Beantwoorde vragen blijven; open vragen worden vervangen door de nieuwe.
+    for q in [q for q in doc.questions if not q.answer]:
+        doc.questions.remove(q)
+    for q in result.questions:
+        doc.questions.append(Question(topic=q.topic, question=q.question, options=json.dumps(q.options, ensure_ascii=False)))
+    doc.status = "klaar"
+    db.commit()
 
 
 def summary(doc: SupplierDoc) -> dict:

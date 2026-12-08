@@ -6,7 +6,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..analysis import extract_regulation, regulation_state
+from ..ai import AiError, RequirementList, manual_regulation_prompt, parse_manual
+from ..analysis import apply_requirements, extract_regulation, regulation_state
 from ..db import get_db, get_session_factory
 from ..models import Regulation, Requirement, User
 from ..security import get_current_user
@@ -53,6 +54,10 @@ class RegulationUpdate(BaseModel):
     applies_from: date | None = None
     transition_end: date | None = None
     archived: bool | None = None
+
+
+class ManualResult(BaseModel):
+    text: str
 
 
 class RequirementUpdate(BaseModel):
@@ -137,6 +142,25 @@ def reextract(
     db.commit()
     background.add_task(extract_regulation, factory, ai_factory, reg.id)
     return _out(reg)
+
+
+@router.get("/regulations/{regulation_id}/manual-prompt")
+def manual_prompt(regulation_id: int, db: Session = Depends(get_db)) -> dict:
+    """Opdracht om samen met het bestand in Claude Desktop te plakken (zonder API-sleutel)."""
+    reg = _get(db, regulation_id)
+    return {"prompt": manual_regulation_prompt(reg.name, reg.filename)}
+
+
+@router.post("/regulations/{regulation_id}/manual-result", response_model=RegulationDetail)
+def manual_result(regulation_id: int, body: ManualResult, db: Session = Depends(get_db)):
+    reg = _get(db, regulation_id)
+    try:
+        result = parse_manual(body.text, RequirementList)
+    except AiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    reg.error = ""
+    apply_requirements(db, reg, result)
+    return _detail(reg)
 
 
 @router.get("/regulations/{regulation_id}/download")

@@ -172,3 +172,35 @@ def test_supplier_items_with_checkboxes(client, user_headers):
     assert bad.status_code == 400  # artikel van een andere leverancier
     r = client.put(f"/api/dossiers/{a['id']}/items", json={"item_nums": []}, headers=user_headers)
     assert r.json()["items"] == []
+
+
+def test_manual_mode_without_api_key(client, user_headers):
+    # Zonder sleutel en zonder nagebootste AI: handmatige modus.
+    app.dependency_overrides.pop(get_ai_factory, None)
+    r = client.post("/api/regulations", data={"name": "Kunststoffen"}, files={"file": ("1011.pdf", b"%PDF")},
+                    headers=user_headers)
+    reg_id = r.json()["id"]
+    assert client.get(f"/api/regulations/{reg_id}", headers=user_headers).json()["status"] == "handmatig"
+    prompt = client.get(f"/api/regulations/{reg_id}/manual-prompt", headers=user_headers).json()["prompt"]
+    assert "1011.pdf" in prompt and '"requirements"' in prompt
+    answer = FakeAi().extract_requirements(InputFile(filename="x", media_type="application/pdf", content=b""), "K")
+    bad = client.post(f"/api/regulations/{reg_id}/manual-result", json={"text": "sorry, geen JSON"}, headers=user_headers)
+    assert bad.status_code == 400
+    ok = client.post(f"/api/regulations/{reg_id}/manual-result",
+                     json={"text": "Hier is het:\n```json\n" + answer.model_dump_json() + "\n```"}, headers=user_headers)
+    assert ok.status_code == 200 and ok.json()["status"] == "klaar" and len(ok.json()["requirements"]) == 2
+
+    d = client.post("/api/dossiers", json={"supplier_name": "X", "name": "Y"}, headers=user_headers).json()
+    doc = client.post(f"/api/dossiers/{d['id']}/documents", headers=user_headers,
+                      files=[("files", ("a.pdf", b"%PDF", "application/pdf"))]).json()
+    assert client.get(f"/api/documents/{doc['id']}", headers=user_headers).json()["status"] == "handmatig"
+    prompt = client.get(f"/api/documents/{doc['id']}/manual-prompt", headers=user_headers).json()["prompt"]
+    reqs = client.get(f"/api/regulations/{reg_id}", headers=user_headers).json()["requirements"]
+    assert all(f'"id": {r["id"]}' in prompt for r in reqs) and "a.pdf" in prompt
+    analysis = FakeAi().analyze_supplier_doc([], [{"id": r["id"]} for r in reqs], [], [])
+    ok = client.post(f"/api/documents/{doc['id']}/manual-result", json={"text": analysis.model_dump_json()},
+                     headers=user_headers)
+    assert ok.status_code == 200 and ok.json()["status"] == "klaar" and len(ok.json()["questions"]) == 1
+    wrong = analysis.model_copy(update={"checks": [analysis.checks[0].model_copy(update={"requirement_id": 999})]})
+    assert client.post(f"/api/documents/{doc['id']}/manual-result", json={"text": wrong.model_dump_json()},
+                       headers=user_headers).status_code == 400

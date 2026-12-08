@@ -7,6 +7,7 @@ export const STATUS_LABEL: Record<string, string> = {
   bezig: 'AI is aan het lezen…',
   klaar: 'Klaar',
   fout: 'Fout',
+  handmatig: 'Wacht op Claude Desktop',
 }
 
 /** Herlaadt zolang de AI nog bezig is (elke 5 seconden). */

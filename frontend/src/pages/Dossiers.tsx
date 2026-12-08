@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
+import Manual from './Manual'
 import { errorText, formatDate, STATUS_LABEL, usePolling } from './util'
 
 const CHECK_LABEL: Record<string, string> = {
@@ -168,13 +169,21 @@ function DocumentView({ docId, items, onChanged }: { docId: number; items: { ite
         <p>
           <strong>{STATUS_LABEL[doc.status]}</strong>
           {doc.error && <span className="error"> {doc.error}</span>}{' '}
-          {(doc.status === 'klaar' || doc.status === 'fout') && (
+          {(doc.status === 'klaar' || doc.status === 'fout' || doc.status === 'handmatig') && (
             <button className="link" onClick={() => api.reanalyze(doc.id).then(setDoc)}>
               Opnieuw analyseren
             </button>
           )}
         </p>
         {error && <p className="error">{error}</p>}
+        {doc.status === 'handmatig' && (
+          <Manual
+            files={doc.files.map((f) => ({ name: f.filename, download: () => api.downloadDocFile(doc.id, f) }))}
+            getPrompt={() => api.documentManualPrompt(doc.id)}
+            submit={(text) => api.documentManualResult(doc.id, text)}
+            onDone={setDoc}
+          />
+        )}
         {doc.questions.length > 0 && (
           <>
             <h3>Vragen bij twijfel</h3>

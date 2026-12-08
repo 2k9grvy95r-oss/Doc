@@ -317,6 +317,52 @@ class ClaudeAi:
         return self._run(system, content, SupplierAnalysis)
 
 
+# ---- Handmatige modus: zonder API-sleutel, via Claude Desktop ----
+
+MANUAL_FOOTER = """
+
+Antwoord met ENKEL één JSON-object volgens dit schema, zonder uitleg ervoor of erna:
+{schema}"""
+
+
+def manual_regulation_prompt(name_hint: str, filename: str) -> str:
+    return (
+        REGULATION_PROMPT
+        + f"\n\nHet bijgevoegde bestand is {filename}. Naam volgens de gebruiker: {name_hint}"
+        + MANUAL_FOOTER.format(schema=json.dumps(_schema(RequirementList), ensure_ascii=False))
+    )
+
+
+def manual_analysis_prompt(filenames: list[str], requirements: list[dict], answers: list[dict], articles: list[dict]) -> str:
+    fields = "\n".join(f"- {k}: {v}" for k, v in FIELD_HELP.items())
+    return (
+        ANALYSIS_PROMPT.format(fields=fields)
+        + "\n\nEisen:\n" + json.dumps(requirements, ensure_ascii=False)
+        + "\n\nBijgevoegde bestanden: " + ", ".join(filenames)
+        + "\n\nArtikels van ACE die onder deze DoC vallen:\n" + json.dumps(articles, ensure_ascii=False)
+        + "\n\nAntwoorden van de gebruiker op eerdere vragen:\n"
+        + (json.dumps(answers, ensure_ascii=False) if answers else "(nog geen)")
+        + MANUAL_FOOTER.format(schema=json.dumps(_schema(SupplierAnalysis), ensure_ascii=False))
+    )
+
+
+def parse_manual(text: str, model: type[BaseModel]):
+    """Het geplakte antwoord van Claude Desktop lezen (ook met ```json eromheen)."""
+    text = text.strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise AiError("Geen JSON gevonden in het geplakte antwoord")
+    try:
+        return model.model_validate_json(text[start:end + 1])
+    except ValueError as exc:
+        first = str(exc).splitlines()[:3]
+        raise AiError("Het geplakte antwoord heeft niet het juiste formaat: " + " ".join(first)) from exc
+
+
+def manual_mode() -> bool:
+    return not get_settings().anthropic_api_key
+
+
 def get_ai() -> AiClient:
     settings = get_settings()
     if not settings.anthropic_api_key:

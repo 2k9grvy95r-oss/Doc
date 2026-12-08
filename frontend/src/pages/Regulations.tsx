@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
+import Manual from './Manual'
 import { errorText, STATUS_LABEL, usePolling } from './util'
 
 const SEVERITIES: api.Severity[] = ['kritiek', 'hoog', 'beperkt']
@@ -86,7 +87,7 @@ function RegulationView({ id, onChanged }: { id: number; onChanged: () => void }
     <section className="card">
       <h2>{reg.name}</h2>
       <p className="muted">
-        {reg.reference} · <button className="link" onClick={() => api.openRegulationFile(reg)}>{reg.filename}</button> ·{' '}
+        {reg.reference && `${reg.reference} · `}<button className="link" onClick={() => api.openRegulationFile(reg)}>{reg.filename}</button> ·{' '}
         opgeladen door {reg.uploaded_by}
       </p>
       <div className="row">
@@ -104,12 +105,23 @@ function RegulationView({ id, onChanged }: { id: number; onChanged: () => void }
       <p>
         <strong>{STATUS_LABEL[reg.status]}</strong>
         {reg.error && <span className="error"> {reg.error}</span>}{' '}
-        {(reg.status === 'klaar' || reg.status === 'fout') && (
+        {(reg.status === 'klaar' || reg.status === 'fout' || reg.status === 'handmatig') && (
           <button className="link" onClick={() => api.reextractRegulation(id).then(load)}>
             Opnieuw laten lezen
           </button>
         )}
       </p>
+      {reg.status === 'handmatig' && (
+        <Manual
+          files={[{ name: reg.filename, download: () => api.downloadRegulationFile(reg) }]}
+          getPrompt={() => api.regulationManualPrompt(id)}
+          submit={(text) => api.regulationManualResult(id, text)}
+          onDone={(r) => {
+            setReg(r)
+            onChanged()
+          }}
+        />
+      )}
       <table>
         <thead>
           <tr>

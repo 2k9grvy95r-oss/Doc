@@ -1,13 +1,13 @@
 from fastapi import HTTPException, UploadFile
 
-from ..ai import SUPPORTED, get_ai, media_type_for
+from ..ai import SUPPORTED, get_ai, manual_mode, media_type_for
 
 MAX_FILE_BYTES = 30 * 1024 * 1024
 
 
 def get_ai_factory():
-    """Te vervangen in tests; geeft de functie die de AI-client maakt."""
-    return get_ai
+    """Geeft de functie die de AI-client maakt, of None zonder API-sleutel (handmatige modus)."""
+    return None if manual_mode() else get_ai
 
 
 async def read_upload(file: UploadFile) -> tuple[str, str, bytes]:

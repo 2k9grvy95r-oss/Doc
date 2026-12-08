@@ -147,6 +147,14 @@ export const updateRegulation = (id: number, data: Partial<Regulation>) =>
 export const reextractRegulation = (id: number) => request<Regulation>(`/api/regulations/${id}/extract`, { method: 'POST' })
 export const updateRequirement = (id: number, severity: Severity, severity_note: string) =>
   request<Requirement>(`/api/requirements/${id}`, json('PATCH', { severity, severity_note }))
+export const regulationManualPrompt = (id: number) => request<{ prompt: string }>(`/api/regulations/${id}/manual-prompt`)
+export const regulationManualResult = (id: number, text: string) =>
+  request<RegulationDetail>(`/api/regulations/${id}/manual-result`, json('POST', { text }))
+export const documentManualPrompt = (id: number) => request<{ prompt: string }>(`/api/documents/${id}/manual-prompt`)
+export const documentManualResult = (id: number, text: string) =>
+  request<DocDetail>(`/api/documents/${id}/manual-result`, json('POST', { text }))
+export const downloadDocFile = (docId: number, f: FileInfo) => download(`/api/documents/${docId}/files/${f.id}`, f.filename)
+export const downloadRegulationFile = (r: Regulation) => download(`/api/regulations/${r.id}/download`, r.filename)
 export const openRegulationFile = (r: Regulation) => openInTab(`/api/regulations/${r.id}/download`)
 
 // ---- Dossiers en leveranciers-DoC's ----

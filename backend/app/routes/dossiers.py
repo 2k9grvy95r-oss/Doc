@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..ai import FIELD_HELP
-from ..analysis import analyze_document, summary
+from ..ai import FIELD_HELP, AiError, SupplierAnalysis, manual_analysis_prompt, parse_manual
+from ..analysis import active_requirements, analysis_inputs, analyze_document, apply_analysis, summary
 from ..db import get_db, get_session_factory
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
@@ -111,6 +111,10 @@ class DossierDetail(DossierOut):
 
 class AnswerIn(BaseModel):
     answer: str = Field(min_length=1, max_length=2000)
+
+
+class ManualResult(BaseModel):
+    text: str
 
 
 class FieldEdit(BaseModel):
@@ -348,6 +352,30 @@ def reanalyze(
     doc.status = "nieuw"
     db.commit()
     background.add_task(analyze_document, factory, ai_factory, doc.id)
+    return _doc_detail(doc)
+
+
+@router.get("/documents/{doc_id}/manual-prompt")
+def manual_prompt(doc_id: int, db: Session = Depends(get_db)) -> dict:
+    """Opdracht om samen met de bestanden in Claude Desktop te plakken (zonder API-sleutel)."""
+    doc = _get_doc(db, doc_id)
+    answers, articles = analysis_inputs(doc)
+    return {"prompt": manual_analysis_prompt([f.filename for f in doc.files], active_requirements(db), answers, articles)}
+
+
+@router.post("/documents/{doc_id}/manual-result", response_model=DocDetail)
+def manual_result(doc_id: int, body: ManualResult, db: Session = Depends(get_db)):
+    doc = _get_doc(db, doc_id)
+    try:
+        result = parse_manual(body.text, SupplierAnalysis)
+    except AiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    valid = {r["id"] for r in active_requirements(db)}
+    unknown = sorted({c.requirement_id for c in result.checks} - valid)
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Onbekende eis-nummers in het antwoord: {unknown}")
+    doc.error = ""
+    apply_analysis(db, doc, result)
     return _doc_detail(doc)
 
 
