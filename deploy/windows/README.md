@@ -12,12 +12,13 @@
 
 ## 2. Databank aanmaken
 
-In `psql` of pgAdmin:
+Na stap 4 (de app staat in de map), vanuit de hoofdmap van de repository:
 
-```sql
-CREATE USER docapp WITH PASSWORD 'kies-een-sterk-wachtwoord';
-CREATE DATABASE docapp OWNER docapp;
+```powershell
+.\deploy\windows\create-database.ps1
 ```
+
+Het script vraagt het wachtwoord van de PostgreSQL-beheerder en een nieuw wachtwoord voor de databank van de app, en zet `DATABASE_URL` in `backend\.env`.
 
 ## 3. ODBC-verbinding naar het ERP
 
@@ -40,8 +41,10 @@ copy .env.example .env      # en vul .env in (zie hieronder)
 .\.venv\Scripts\python -m app.cli create-admin --email jij@bedrijf.be --name "Jouw naam"
 cd ..
 .\deploy\windows\build.ps1
-.\deploy\windows\install-service.ps1
+.\deploy\windows\install-service.ps1 -ServiceAccount "DOMEIN\gebruiker"   # als administrator
 ```
+
+Is Python enkel voor een bepaalde gebruiker geinstalleerd, laat de dienst dan als die gebruiker draaien (`-ServiceAccount`); het script vraagt het wachtwoord. Het script opent ook poort 8000 in de Windows-firewall (domein- en privenetwerk).
 
 In `.env` minstens:
 
