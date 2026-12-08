@@ -28,13 +28,20 @@ niet in elke tabel dezelfde waarde heeft (bv. leeg in ItemMst, "ACE" elders).
 
 Welke specificaties op de DoC komen, ligt nog niet vast; daarom geven we
 voorlopig alle specificaties van het artikel terug.
+
+Teksten halen we in het Nederlands, Frans en Engels op (Descrip.Language N/F/E),
+omdat de DoC in die drie talen gemaakt wordt.
+
+Verpakking: odisy ItemUnit bevat per artikel de eenheden met omrekening naar de
+voorraadeenheid (ConvCount / ConvDenom) en gewichten. De DoC gebruikt de eenheid
+met het vinkje Colli (afspraak met Nico, 8/12/2026).
 """
 
 import re
 import time
 from contextlib import contextmanager
 
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary
+from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging
 from .base import ErpError
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -42,6 +49,17 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 def _s(value) -> str:
     return "" if value is None else str(value).strip()
+
+
+# Taalcode in Descrip -> taalcode in de app.
+LANGUAGES = {"N": "nl", "F": "fr", "E": "en"}
+
+
+def _float(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _int(value) -> int | None:
@@ -77,7 +95,7 @@ class OdbcErp:
 
     DISTINCT_TTL_SECONDS = 3600
     # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
-    _WARM_KEYS = [("odisy", "ItemEan", "RecCode"), ("odisy", "ItemGrpS", "RecCode"),
+    _WARM_KEYS = [("odisy", "ItemEan", "RecCode"), ("odisy", "ItemGrpS", "RecCode"), ("odisy", "ItemUnit", "RecCode"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
 
     def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
@@ -182,19 +200,48 @@ class OdbcErp:
                 found[k] = tuple(row[1:])
         return found
 
-    def _descriptions(self, desc_ids) -> dict[int, str]:
-        """Teksten uit adeq Descrip in de ingestelde taal (leeg als adeq niet ingesteld is)."""
-        ids = [i for i in desc_ids if _int(i)]
+    def _descriptions(self, desc_ids) -> dict[int, dict[str, str]]:
+        """Teksten uit adeq Descrip per DescId en per taal (leeg als adeq niet ingesteld is).
+
+        Geeft {DescId: {"N": "...", "F": "...", "E": "..."}} terug, met enkel niet-lege teksten.
+        """
+        ids = sorted({k for k in (_int(i) for i in desc_ids) if k})
         if not self._adeq_conn_str or not ids:
             return {}
+        languages = list(dict.fromkeys([self._language, *LANGUAGES]))
         with self._cursor(self._adeq_conn_str) as cur:
             rc_sql, rc = self._in("RecCode", self._distinct(cur, "adeq", "Descrip", "RecCode"))
             co_sql, co = self._in("Company", self._distinct(cur, "adeq", "Descrip", "Company"))
-            rows = self._by_key(
-                cur, "Descrip", "DescId", ("DescTxt", "Language"), ids,
-                f' AND {rc_sql} AND {co_sql} AND "Language" = ?', (*rc, *co, self._language),
+            lang_sql, langs = self._in("Language", languages)
+            id_sql, id_params = self._in("DescId", ids)
+            cur.execute(
+                f'SELECT "DescId", "DescTxt", "Language" FROM {self._table("Descrip")} '
+                f"WHERE {id_sql} AND {rc_sql} AND {co_sql} AND {lang_sql}",
+                *id_params, *rc, *co, *langs,
             )
-        return {k: _s(v[0]) for k, v in rows.items() if _s(v[0])}
+            found: dict[int, dict[str, str]] = {}
+            for desc_id, text, lang in cur.fetchall():
+                k, t, lang = _int(desc_id), _s(text), _s(lang)
+                if k is not None and t and lang not in found.get(k, {}):
+                    found.setdefault(k, {})[lang] = t
+        return found
+
+    def _packaging(self, cur, item_num: str) -> Packaging | None:
+        rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", "ItemUnit", "RecCode"))
+        cur.execute(
+            f'SELECT "UnitMeas", "ConvCount", "ConvDenom", "Colli", "BrutWeight", "NetWeight" '
+            f'FROM {self._table("ItemUnit")} WHERE {rc_sql} AND "Company" = ? AND "ItemNum" = ?',
+            *rc,
+            self._company,
+            item_num,
+        )
+        for unit, count, denom, colli, gross, net in cur.fetchall():
+            if not colli or not _s(unit):
+                continue
+            count, denom = _float(count), _float(denom)
+            quantity = count / denom if count is not None and denom else count
+            return Packaging(unit=_s(unit), quantity=quantity, gross_weight=_float(gross), net_weight=_float(net))
+        return None
 
     def ping(self) -> None:
         with self._cursor() as cur:
@@ -242,7 +289,7 @@ class OdbcErp:
         with self._cursor() as cur:
             cur.execute(
                 f'SELECT "ItemNum", "DescTxt1", "DescTxt2", "Group1", "Group2", "Group3", "Group4", '
-                f'"StockUnit", "ItemWeight", "OrigCCtry" '
+                f'"StockUnit", "ItemWeight", "OrigCCtry", "DescId1", "DescId2" '
                 f'FROM {self._table("ItemMst")} WHERE "RecCode" = \'\' AND "Company" = ? AND "ItemNum" = ?',
                 self._company,
                 item_num,
@@ -272,26 +319,47 @@ class OdbcErp:
             spec_defs = self._spec_definitions(cur, [r[0] for r in spec_rows])
             spec_rows = [r for r in spec_rows if _int(r[0]) in spec_defs]
             spec_vals = self._by_key(cur, "GrpSSpVl", "SpcValId", ("SpecVal", "DescId"), [r[1] for r in spec_rows])
+            packaging = self._packaging(cur, item_num)
 
-        texts = self._descriptions([d[-1] for d in spec_defs.values()] + [v[-1] for v in spec_vals.values()])
+        item_desc_ids = [row[10], row[11]]
+        texts = self._descriptions(
+            item_desc_ids + [d[-1] for d in spec_defs.values()] + [v[-1] for v in spec_vals.values()]
+        )
 
-        def name_of(spc_id) -> str:
+        def per_language(desc_id, fallback: str = "") -> dict[str, str]:
+            """Tekst per app-taal; een vaste tekst uit odisy geldt voor elke taal zonder vertaling."""
+            found = texts.get(_int(desc_id), {})
+            result = {app: found.get(erp, "") for erp, app in LANGUAGES.items()}
+            return {app: text or fallback for app, text in result.items() if text or fallback}
+
+        def default(texts_by_lang: dict[str, str]) -> str:
+            return texts_by_lang.get(LANGUAGES.get(self._language, "nl"), "")
+
+        def names_of(spc_id) -> dict[str, str]:
             d = spec_defs.get(_int(spc_id))
             if not d:
-                return ""
-            return _s(d[0]) or _s(d[1]) or texts.get(_int(d[2]), "")
+                return {}
+            return per_language(d[2], _s(d[0]) or _s(d[1]))
 
-        def value_of(r) -> str:
+        def values_of(r) -> dict[str, str]:
             v = spec_vals.get(_int(r[1]))
-            from_values = (_s(v[0]) or texts.get(_int(v[1]), "")) if v else ""
-            return from_values or _s(r[2])
+            found = per_language(v[1], _s(v[0])) if v else {}
+            return found or per_language(None, _s(r[2]))
 
-        specs = [ArticleSpec(spec_id=_s(r[0]), name=name_of(r[0]), value=value_of(r)) for r in spec_rows]
+        specs = []
+        for r in spec_rows:
+            names, values = names_of(r[0]), values_of(r)
+            specs.append(ArticleSpec(spec_id=_s(r[0]), name=default(names), value=default(values), names=names, values=values))
+        descriptions = per_language(row[10], _s(row[1]))
+        descriptions2 = per_language(row[11], _s(row[2]))
         return ArticleDetail(
             item_num=_s(row[0]),
-            description=_s(row[1]),
-            description2=_s(row[2]),
+            description=_s(row[1]) or default(descriptions),
+            description2=_s(row[2]) or default(descriptions2),
             groups=[_s(g) for g in row[3:7]],
+            descriptions=descriptions,
+            descriptions2=descriptions2,
+            packaging=packaging,
             stock_unit=_s(row[7]),
             weight=float(row[8]) if row[8] is not None else None,
             origin_country=_s(row[9]),

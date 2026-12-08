@@ -34,6 +34,18 @@ class ArticleSpec(BaseModel):
     spec_id: str
     name: str = ""
     value: str
+    # Per taal ("nl", "fr", "en"); ontbrekende talen zijn niet ingevuld.
+    names: dict[str, str] = {}
+    values: dict[str, str] = {}
+
+
+class Packaging(BaseModel):
+    """De verpakkingseenheid met het vinkje Colli in het ERP (ItemUnit)."""
+
+    unit: str
+    quantity: float | None = None  # aantal voorraadeenheden per colli
+    gross_weight: float | None = None
+    net_weight: float | None = None
 
 
 class ArticleDetail(ArticleSummary):
@@ -42,3 +54,7 @@ class ArticleDetail(ArticleSummary):
     origin_country: str = ""
     ean_codes: list[str] = []
     specifications: list[ArticleSpec] = []
+    # Omschrijvingen per taal ("nl", "fr", "en") uit adeq Descrip.
+    descriptions: dict[str, str] = {}
+    descriptions2: dict[str, str] = {}
+    packaging: Packaging | None = None

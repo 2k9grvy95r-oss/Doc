@@ -18,6 +18,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "psycopg[binary]>=3.2",
     "pyodbc>=5.1",
+    "docxtpl>=0.20",
 ]
 
 [project.optional-dependencies]

@@ -38,6 +38,87 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   )
 }
 
+const LANGUAGE_NAMES: Record<api.Language, string> = { nl: 'Nederlands', fr: 'Frans', en: 'Engels' }
+
+function Templates() {
+  const [templates, setTemplates] = useState<api.Template[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState<api.Language | null>(null)
+
+  useEffect(() => {
+    api.listTemplates().then(setTemplates, (err) => setError(err instanceof Error ? err.message : 'Laden mislukt'))
+  }, [])
+
+  async function upload(lang: api.Language, file: File | undefined) {
+    if (!file) return
+    setBusy(lang)
+    setError('')
+    try {
+      const t = await api.uploadTemplate(lang, file)
+      setTemplates((all) => [...all.filter((x) => x.language !== lang), t])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Opladen mislukt')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Sjablonen</h2>
+      <p className="muted">
+        Per taal één Word-sjabloon. Pas de opmaak aan in Word en laad het bestand hier opnieuw op; de nieuwste versie wordt
+        gebruikt.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <table>
+        <tbody>
+          {api.LANGUAGES.map((lang) => {
+            const t = templates.find((x) => x.language === lang)
+            return (
+              <tr key={lang}>
+                <td>{LANGUAGE_NAMES[lang]}</td>
+                <td>
+                  {t ? (
+                    <>
+                      <button className="link" onClick={() => api.downloadTemplate(t)}>
+                        {t.filename}
+                      </button>
+                      <div className="muted">
+                        {t.uploaded_by}, {new Date(t.created_at).toLocaleString('nl-BE')}
+                      </div>
+                      {t.unknown.length > 0 && (
+                        <div className="error">Onbekende invulplekken (tikfout?): {t.unknown.join(', ')}</div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted">Nog geen sjabloon</span>
+                  )}
+                </td>
+                <td>
+                  <label className="upload">
+                    {busy === lang ? 'Bezig…' : 'Opladen'}
+                    <input
+                      type="file"
+                      accept=".docx"
+                      hidden
+                      disabled={busy !== null}
+                      onChange={(e) => {
+                        upload(lang, e.target.files?.[0])
+                        e.target.value = ''
+                      }}
+                    />
+                  </label>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
 function Articles() {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<api.ArticleSummary[]>([])
@@ -106,7 +187,31 @@ function Articles() {
             <dd>{selected.origin_country || '–'}</dd>
             <dt>EAN</dt>
             <dd>{selected.ean_codes.join(', ') || '–'}</dd>
+            <dt>Colli</dt>
+            <dd>
+              {selected.packaging
+                ? `${selected.packaging.quantity ?? '?'} ${selected.stock_unit} / ${selected.packaging.unit}`
+                : '–'}
+            </dd>
           </dl>
+          <h3>DoC in Word</h3>
+          <div className="buttons">
+            {api.LANGUAGES.map((lang) => (
+              <button
+                key={lang}
+                onClick={() =>
+                  api.downloadProductfiche(selected.item_num, lang).catch((err) =>
+                    setError(err instanceof Error ? err.message : 'Maken mislukt'),
+                  )
+                }
+              >
+                {lang.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <p className="muted">
+            Het productdeel komt uit het ERP. Velden tussen [haken] komen later uit de leveranciers-DoC.
+          </p>
           <h3>Specificaties</h3>
           <table>
             <tbody>
@@ -127,6 +232,7 @@ function Articles() {
 export default function App() {
   const [user, setUser] = useState<api.User | null>(null)
   const [checking, setChecking] = useState(!!api.getToken())
+  const [page, setPage] = useState<'articles' | 'templates'>('articles')
 
   useEffect(() => {
     if (!api.getToken()) return
@@ -157,9 +263,15 @@ export default function App() {
           </button>
         </span>
       </header>
-      <main>
-        <Articles />
-      </main>
+      <nav>
+        <button className={page === 'articles' ? 'active' : ''} onClick={() => setPage('articles')}>
+          Artikels
+        </button>
+        <button className={page === 'templates' ? 'active' : ''} onClick={() => setPage('templates')}>
+          Sjablonen
+        </button>
+      </nav>
+      <main>{page === 'articles' ? <Articles /> : <Templates />}</main>
     </>
   )
 }

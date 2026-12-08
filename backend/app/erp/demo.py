@@ -1,4 +1,4 @@
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary
+from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging
 
 _ARTICLES = [
     ArticleDetail(
@@ -11,9 +11,19 @@ _ARTICLES = [
         origin_country="BE",
         ean_codes=["5400000000017"],
         specifications=[
-            ArticleSpec(spec_id="1", name="Materiaal", value="PP"),
-            ArticleSpec(spec_id="2", name="Voedselgeschiktheid", value="Wel voedselgeschikt"),
+            ArticleSpec(
+                spec_id="1", name="Materiaal", value="PP",
+                names={"nl": "Materiaal", "fr": "Matériau", "en": "Material"},
+                values={"nl": "PP", "fr": "PP", "en": "PP"},
+            ),
+            ArticleSpec(
+                spec_id="2", name="Voedselgeschiktheid", value="Wel voedselgeschikt",
+                names={"nl": "Voedselgeschiktheid", "fr": "Contact alimentaire", "en": "Food contact"},
+                values={"nl": "Wel voedselgeschikt", "fr": "Apte au contact alimentaire", "en": "Suitable for food contact"},
+            ),
         ],
+        descriptions={"nl": "PP bakje 500 ml transparant", "fr": "Barquette PP 500 ml transparente", "en": "PP tray 500 ml transparent"},
+        packaging=Packaging(unit="DOOS", quantity=500, gross_weight=6.5, net_weight=6.0),
     ),
     ArticleDetail(
         item_num="DEMO-1002",

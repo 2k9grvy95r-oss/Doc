@@ -83,7 +83,7 @@ def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
 
 
 def test_detail_reads_ean_and_specs(fake_pyodbc):
-    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "VERP", "", "", "", "ST", 0.5, "BE")]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "VERP", "", "", "", "ST", 0.5, "BE", 77, 0)]
     fake_pyodbc.results['FROM PUB."ItemEan"'] = [("5400000000017",), ("",)]
     fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(12, 340, ""), (13, None, "70 g/m2"), (14, 341, "")]
     fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [
@@ -92,7 +92,15 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
         (14, "", "", 900),
     ]
     fake_pyodbc.results['FROM PUB."GrpSSpVl"'] = [(340, "", 580492), (341, "Blauw", 0)]
-    fake_pyodbc.results['FROM PUB."Descrip"'] = [(580492, "Niet voedingsgeschikt", "N"), (900, "Kleur", "N")]
+    fake_pyodbc.results['FROM PUB."Descrip"'] = [
+        (580492, "Niet voedingsgeschikt", "N"),
+        (580492, "Not suitable for food", "E"),
+        (900, "Kleur", "N"),
+        (900, "Couleur", "F"),
+        (77, "Bakje NL", "N"),
+        (77, "Barquette", "F"),
+    ]
+    fake_pyodbc.results['FROM PUB."ItemUnit"'] = [("ST", 1, 1, 0, 0.01, 0.01), ("DOOS", 1000, 2, 1, 6.5, 6.0)]
     erp = OdbcErp("DSN=x", company="001", adeq_connection_string="DSN=adeq")
     art = erp.get_article("A1")
     assert art.ean_codes == ["5400000000017"]
@@ -105,14 +113,20 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
     assert '"Company"' not in lookup_sql and lookup_params == (12, 13, 14, "E-SHOP")
     assert 'g."GrpType" = ?' in lookup_sql
     desc_sql, desc_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."Descrip"' in q and "DISTINCT" not in q)
-    assert '"Language" = ?' in desc_sql and desc_params == (900, 580492, "", "C", "", "C", "N")
+    assert '"Language" IN (?, ?, ?)' in desc_sql
+    assert desc_params == (77, 900, 580492, "", "C", "", "C", "N", "F", "E")
+    assert art.specifications[0].values == {"nl": "Niet voedingsgeschikt", "en": "Not suitable for food"}
+    assert art.specifications[2].names == {"nl": "Kleur", "fr": "Couleur"}
+    assert art.specifications[1].names == {"nl": "Dikte", "fr": "Dikte", "en": "Dikte"}
+    assert art.description == "Bakje" and art.descriptions == {"nl": "Bakje NL", "fr": "Barquette", "en": "Bakje"}
+    assert art.packaging.unit == "DOOS" and art.packaging.quantity == 500 and art.packaging.gross_weight == 6.5
     grps_sql, grps_params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."ItemGrpS"' in q and "DISTINCT" not in q)
     assert '"RecCode" IN (?, ?)' in grps_sql and grps_params == ("", "C", "001", "A1")
     assert art.weight == 0.5
 
 
 def test_without_adeq_values_stay_empty(fake_pyodbc):
-    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(12, 340, "")]
     fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [(12, "Voedselgeschiktheid", "", 0)]
     fake_pyodbc.results['FROM PUB."GrpSSpVl"'] = [(340, "", 580492)]
@@ -136,7 +150,7 @@ def test_rejects_bad_schema():
 
 
 def test_only_specs_of_configured_group_type(fake_pyodbc):
-    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(430, None, "x"), (1001, None, "Niet-geweven")]
     # De database geeft voor het E-SHOP-filter enkel spec 1001 terug.
     fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [(1001, "Materiaal", "", 0)]
@@ -145,20 +159,20 @@ def test_only_specs_of_configured_group_type(fake_pyodbc):
 
 
 def test_distinct_values_are_cached(fake_pyodbc):
-    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp = OdbcErp("DSN=x", company="")
     erp.get_article("A1")
     erp.get_article("A1")
     distinct = [q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]
-    assert len(distinct) == 2  # ItemEan en ItemGrpS, elk maar een keer
+    assert len(distinct) == 3  # ItemEan, ItemGrpS en ItemUnit, elk maar een keer
 
 
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 4
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 5
     fake_pyodbc.log.clear()
-    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
     erp.refresh()  # nog niet verlopen: niets opnieuw ophalen
     assert not any("SELECT DISTINCT" in q for q, _ in fake_pyodbc.log)
