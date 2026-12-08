@@ -13,9 +13,14 @@ function Read-Secret($prompt) {
 $env:PGPASSWORD = Read-Secret "Wachtwoord van de PostgreSQL-beheerder (postgres)"
 $appPw = Read-Secret "Kies een nieuw wachtwoord voor databankgebruiker $DbUser"
 $quoted = $appPw.Replace("'", "''")
-& $Psql -U postgres -h localhost -v ON_ERROR_STOP=1 -c "CREATE ROLE $DbUser LOGIN PASSWORD '$quoted';"
-& $Psql -U postgres -h localhost -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser;"
-Remove-Item Env:PGPASSWORD
+try {
+    & $Psql -U postgres -h localhost -v ON_ERROR_STOP=1 -c "CREATE ROLE $DbUser LOGIN PASSWORD '$quoted';"
+    if ($LASTEXITCODE -ne 0) { throw "Gebruiker $DbUser aanmaken mislukt (zie de fout hierboven)." }
+    & $Psql -U postgres -h localhost -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser;"
+    if ($LASTEXITCODE -ne 0) { throw "Databank $DbName aanmaken mislukt (zie de fout hierboven)." }
+} finally {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+}
 
 $encoded = [Uri]::EscapeDataString($appPw)
 $envFile = "backend\.env"
