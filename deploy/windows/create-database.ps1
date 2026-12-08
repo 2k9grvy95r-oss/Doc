@@ -25,6 +25,8 @@ try {
 $encoded = [Uri]::EscapeDataString($appPw)
 $envFile = "backend\.env"
 $line = "DATABASE_URL=postgresql+psycopg://${DbUser}:${encoded}@localhost:5432/$DbName"
-$content = Get-Content $envFile | Where-Object { $_ -notmatch '^DATABASE_URL=' }
-Set-Content $envFile (@($line) + $content)
+$envPath = (Resolve-Path $envFile).Path
+$content = [IO.File]::ReadAllLines($envPath) | Where-Object { $_ -notmatch '^DATABASE_URL=' }
+# Zonder BOM schrijven: Set-Content -Encoding UTF8 in Windows PowerShell 5 zet er een BOM voor.
+[IO.File]::WriteAllLines($envPath, [string[]](@($line) + $content), (New-Object Text.UTF8Encoding($false)))
 Write-Host "Databank $DbName aangemaakt en DATABASE_URL in $envFile gezet."
