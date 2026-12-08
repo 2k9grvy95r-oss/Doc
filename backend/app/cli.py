@@ -16,6 +16,13 @@ from .security import hash_password
 
 
 def create_admin(email: str, name: str) -> int:
+    if not sys.stdin.isatty():
+        print(
+            "Dit commando moet een wachtwoord vragen en werkt niet in PowerShell ISE. "
+            "Gebruik het gewone venster Windows PowerShell of de Opdrachtprompt.",
+            file=sys.stderr,
+        )
+        return 1
     password = getpass.getpass("Wachtwoord (min. 10 tekens): ")
     if len(password) < 10:
         print("Wachtwoord is te kort.", file=sys.stderr)
