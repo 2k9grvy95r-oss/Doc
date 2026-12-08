@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.db import Base, get_db
+from app.db import Base, get_db, get_session_factory
 from app.main import app
 from app.models import User
 from app.security import hash_password
@@ -28,6 +28,7 @@ def client(session_factory):
             yield s
 
     app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     with session_factory() as s:
         s.add(User(email="admin@test.be", name="Admin", password_hash=hash_password("geheim-wachtwoord"), is_admin=True))
         s.add(User(email="user@test.be", name="Gebruiker", password_hash=hash_password("ander-wachtwoord")))

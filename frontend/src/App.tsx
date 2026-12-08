@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import * as api from './api'
+import Dossiers from './pages/Dossiers'
+import Regulations from './pages/Regulations'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -232,7 +234,7 @@ function Articles() {
 export default function App() {
   const [user, setUser] = useState<api.User | null>(null)
   const [checking, setChecking] = useState(!!api.getToken())
-  const [page, setPage] = useState<'articles' | 'templates'>('articles')
+  const [page, setPage] = useState<'dossiers' | 'regulations' | 'articles' | 'templates'>('dossiers')
 
   useEffect(() => {
     if (!api.getToken()) return
@@ -264,6 +266,12 @@ export default function App() {
         </span>
       </header>
       <nav>
+        <button className={page === 'dossiers' ? 'active' : ''} onClick={() => setPage('dossiers')}>
+          Dossiers
+        </button>
+        <button className={page === 'regulations' ? 'active' : ''} onClick={() => setPage('regulations')}>
+          Regelgeving
+        </button>
         <button className={page === 'articles' ? 'active' : ''} onClick={() => setPage('articles')}>
           Artikels
         </button>
@@ -271,7 +279,12 @@ export default function App() {
           Sjablonen
         </button>
       </nav>
-      <main>{page === 'articles' ? <Articles /> : <Templates />}</main>
+      <main>
+        {page === 'dossiers' && <Dossiers />}
+        {page === 'regulations' && <Regulations />}
+        {page === 'articles' && <Articles />}
+        {page === 'templates' && <Templates />}
+      </main>
     </>
   )
 }

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .erp import get_erp
-from .routes import articles, auth, health, templates, users
+from .routes import articles, auth, dossiers, health, regulations, templates, users
 
 log = logging.getLogger("docapp")
 
@@ -41,6 +41,8 @@ app.include_router(users.router)
 app.include_router(articles.router)
 app.include_router(health.router)
 app.include_router(templates.router)
+app.include_router(regulations.router)
+app.include_router(dossiers.router)
 
 # De gebouwde frontend (frontend/dist) wordt naar app/static gekopieerd en hier geserveerd.
 STATIC_DIR = Path(__file__).parent / "static"

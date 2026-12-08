@@ -40,3 +40,35 @@ nav button.active { color: #1f2328; border-bottom-color: #1f6feb; }
 .upload { display: inline-block; padding: 8px 14px; border-radius: 6px; background: #1f6feb; color: #fff; cursor: pointer; }
 td .muted, td .error { font-size: 12px; }
 main > .card { max-width: 900px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.columns.wide-right { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+.check { flex-direction: row; align-items: center; gap: 6px; margin-bottom: 8px; }
+.nowrap { white-space: nowrap; }
+.small { font-size: 12px; }
+tr.static { cursor: default; }
+tr.static:hover { background: none; }
+tr.group td { font-weight: 600; background: #f5f6f8; }
+textarea { font: inherit; padding: 6px 8px; border: 1px solid #c9ccd1; border-radius: 6px; width: 100%; min-height: 60px; }
+select { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid #c9ccd1; }
+blockquote { margin: 4px 0; padding-left: 8px; border-left: 3px solid #e3e5e8; color: #656d76; font-size: 12px; }
+.badges { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef0f2; color: #1f2328; }
+.badge.voldaan, .badge.zeker { background: #dafbe1; color: #116329; }
+.badge.voorwaardelijk, .badge.twijfel, .badge.hoog { background: #fff8c5; color: #7d4e00; }
+.badge.niet_voldaan, .badge.niet_gevonden, .badge.kritiek { background: #ffebe9; color: #a40e26; }
+.badge.vraag { background: #ddf4ff; color: #0969da; }
+button.secondary { background: #eef4ff; color: #1f6feb; }
+.buttons.wrap { flex-wrap: wrap; }
+.question { border: 1px solid #ddf4ff; background: #f6fbff; border-radius: 8px; padding: 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px; }
+.question.done { background: none; border-color: #eef0f2; }
+.dropzone { border: 2px dashed #c9ccd1; border-radius: 8px; padding: 16px; text-align: center; }
+.dropzone.over { border-color: #1f6feb; background: #eef4ff; }
+label.inline { display: inline; color: #1f6feb; cursor: pointer; }
+.compose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.preview { position: sticky; top: 12px; }
+.preview iframe { width: 100%; height: 80vh; border: 0; margin-top: 8px; }
+.preview img { max-width: 100%; margin-top: 8px; }
+td.editable { cursor: text; }
+td.editable:hover { background: #f6fbff; }
+table.fields td { vertical-align: top; }

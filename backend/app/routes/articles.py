@@ -1,11 +1,13 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..docgen import TemplateInvalid, build_context, render
+from ..docgen import TemplateInvalid, build_context, render, supplier_context
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
-from ..models import User
+from ..models import SupplierDoc, User
 from ..schemas import ArticleDetail, ArticleSummary
 from ..security import get_current_user
 from .templates import current_template, download_response
@@ -40,6 +42,7 @@ def detail(item_num: str, erp: ErpSource = Depends(get_erp)):
 def productfiche(
     item_num: str,
     lang: str = Query("nl", pattern="^(nl|fr|en)$"),
+    doc_id: int | None = Query(None, description="Leveranciers-DoC waarvan de waarden ingevuld worden"),
     erp: ErpSource = Depends(get_erp),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -49,8 +52,19 @@ def productfiche(
     if template is None:
         raise HTTPException(status_code=404, detail=f"Er is nog geen sjabloon opgeladen voor taal {lang.upper()}")
     article = detail(item_num, erp)
+    context = build_context(article, lang, user.name)
+    if doc_id is not None:
+        doc = db.get(SupplierDoc, doc_id)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Leveranciers-DoC niet gevonden")
+        context.update(supplier_context(
+            json.loads(doc.analysis) if doc.analysis else None,
+            json.loads(doc.overrides) if doc.overrides else {},
+            lang,
+        ))
+        context["version"] = str(doc.version)
     try:
-        content = render(template.content, build_context(article, lang, user.name))
+        content = render(template.content, context)
     except TemplateInvalid as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return download_response(content, f"DoC {article.item_num} {lang.upper()}.docx")

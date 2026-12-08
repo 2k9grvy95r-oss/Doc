@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     # Eenheid in ItemUnit die als verpakking op de DoC komt.
     erp_package_unit: str = "VERP"
 
+    # AI voor het lezen van regelgevingen en leveranciers-DoC's (Claude API).
+    # De sleutel typt de beheerder zelf in .env op de server.
+    anthropic_api_key: str = ""
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+
 
 @lru_cache
 def get_settings() -> Settings:

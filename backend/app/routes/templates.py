@@ -43,11 +43,16 @@ def _out(t: DocTemplate) -> TemplateOut:
                        created_at=t.created_at, **check)
 
 
-def download_response(content: bytes, filename: str) -> Response:
+def download_response(content: bytes, filename: str, inline: bool = False, media_type: str | None = None) -> Response:
+    if media_type is None:
+        from ..ai import media_type_for
+
+        media_type = media_type_for(filename) or "application/octet-stream"
+    disposition = "inline" if inline else "attachment"
     return Response(
         content,
-        media_type=DOCX_TYPE,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+        media_type=media_type,
+        headers={"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(filename)}"},
     )
 
 

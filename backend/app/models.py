@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, LargeBinary, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
@@ -33,3 +33,130 @@ class DocTemplate(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     uploaded_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Regulation(Base):
+    """Een opgeladen regelgeving (bv. Verordening (EU) 10/2011) met de eisen die eruit gehaald zijn."""
+
+    __tablename__ = "regulations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    reference: Mapped[str] = mapped_column(String(255), default="")
+    applies_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    transition_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(20), default="nieuw")  # nieuw, bezig, klaar, fout
+    error: Mapped[str] = mapped_column(Text, default="")
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    uploaded_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    requirements: Mapped[list["Requirement"]] = relationship(
+        back_populates="regulation", cascade="all, delete-orphan", order_by="Requirement.id"
+    )
+
+
+class Requirement(Base):
+    """Een eis uit een regelgeving. De AI stelt de ernst voor; een gebruiker kan die aanpassen."""
+
+    __tablename__ = "requirements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    regulation_id: Mapped[int] = mapped_column(ForeignKey("regulations.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(100), default="")
+    title: Mapped[str] = mapped_column(String(500))
+    text: Mapped[str] = mapped_column(Text, default="")
+    citation: Mapped[str] = mapped_column(Text, default="")
+    ai_severity: Mapped[str] = mapped_column(String(20), default="hoog")  # kritiek, hoog, beperkt
+    severity: Mapped[str] = mapped_column(String(20), default="hoog")
+    severity_note: Mapped[str] = mapped_column(Text, default="")
+
+    regulation: Mapped[Regulation] = relationship(back_populates="requirements")
+
+
+class Dossier(Base):
+    """Map per leverancier en productsoort, met de leveranciers-DoC's (versies) en de gekoppelde artikels."""
+
+    __tablename__ = "dossiers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), index=True)
+    supplier_num: Mapped[str] = mapped_column(String(50), default="")
+    name: Mapped[str] = mapped_column(String(255))
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    items: Mapped[list["DossierItem"]] = relationship(
+        back_populates="dossier", cascade="all, delete-orphan", order_by="DossierItem.item_num"
+    )
+    documents: Mapped[list["SupplierDoc"]] = relationship(
+        back_populates="dossier", cascade="all, delete-orphan", order_by="SupplierDoc.version.desc()"
+    )
+
+
+class DossierItem(Base):
+    __tablename__ = "dossier_items"
+    __table_args__ = (UniqueConstraint("dossier_id", "item_num"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier_id: Mapped[int] = mapped_column(ForeignKey("dossiers.id", ondelete="CASCADE"), index=True)
+    item_num: Mapped[str] = mapped_column(String(50), index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+
+    dossier: Mapped[Dossier] = relationship(back_populates="items")
+
+
+class SupplierDoc(Base):
+    """Eén versie van de leveranciers-DoC: het document plus bijlagen, en de analyse ervan."""
+
+    __tablename__ = "supplier_docs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dossier_id: Mapped[int] = mapped_column(ForeignKey("dossiers.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    uploaded_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    status: Mapped[str] = mapped_column(String(20), default="nieuw")  # nieuw, bezig, klaar, fout
+    error: Mapped[str] = mapped_column(Text, default="")
+    analysis: Mapped[str] = mapped_column(Text, default="")  # JSON van de AI
+    overrides: Mapped[str] = mapped_column(Text, default="")  # JSON: {veld: {taal: tekst}} door gebruikers
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    dossier: Mapped[Dossier] = relationship(back_populates="documents")
+    files: Mapped[list["SupplierFile"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="SupplierFile.id"
+    )
+    questions: Mapped[list["Question"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="Question.id"
+    )
+
+
+class SupplierFile(Base):
+    __tablename__ = "supplier_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("supplier_docs.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(100))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+    doc: Mapped[SupplierDoc] = relationship(back_populates="files")
+
+
+class Question(Base):
+    """Een vraag bij twijfel. Het antwoord gaat mee in de volgende analyse."""
+
+    __tablename__ = "questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("supplier_docs.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(255), default="")
+    question: Mapped[str] = mapped_column(Text)
+    options: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst
+    answer: Mapped[str] = mapped_column(Text, default="")
+    answered_by: Mapped[str] = mapped_column(String(255), default="")
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    doc: Mapped[SupplierDoc] = relationship(back_populates="questions")

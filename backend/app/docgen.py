@@ -114,6 +114,29 @@ def build_context(article: ArticleDetail, lang: str, user_name: str, today: date
     return ctx
 
 
+def supplier_context(analysis: dict | None, overrides: dict, lang: str) -> dict:
+    """Waarden uit de analyse van de leveranciers-DoC (aanpassingen van gebruikers winnen).
+
+    Een veld dat niet gevonden werd, blijft weg: dan toont het document [veldnaam].
+    """
+    ctx: dict = {}
+    if analysis:
+        for f in analysis.get("fields", []):
+            value = f.get(f"value_{lang}") or ""
+            if value and f.get("confidence") != "niet_gevonden":
+                ctx[f["key"]] = value
+        refs = [
+            {"reference": r["reference"], "description": r.get(f"description_{lang}") or r.get("description_en", "")}
+            for r in analysis.get("legal_references", [])
+        ]
+        if refs:
+            ctx["legal_references"] = refs
+    for key, by_lang in (overrides or {}).items():
+        if by_lang.get(lang):
+            ctx[key] = by_lang[lang]
+    return ctx
+
+
 def render(content: bytes, context: dict) -> bytes:
     tpl = _load(content)
     env = Environment(undefined=_Marker, autoescape=True)

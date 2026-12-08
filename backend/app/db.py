@@ -22,3 +22,8 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def get_db() -> Iterator[Session]:
     with SessionLocal() as session:
         yield session
+
+
+def get_session_factory() -> sessionmaker:
+    """Voor taken op de achtergrond, die hun eigen databanksessie openen."""
+    return SessionLocal

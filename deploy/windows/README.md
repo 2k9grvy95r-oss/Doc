@@ -54,6 +54,17 @@ In `.env` minstens:
 
 De app draait dan op `http://<servernaam>:8000`. Controleer de verbinding met de databank en het ERP op `http://<servernaam>:8000/api/health`.
 
+## 4b. AI-sleutel (regelgevingen en leveranciers-DoC's)
+
+Het lezen van regelgevingen en leveranciers-DoC's gebeurt met de Claude API van Anthropic.
+
+1. Maak een API-sleutel aan op https://platform.claude.com (Settings > API keys).
+2. Zet hem in `C:\Apps\doc\backend\.env` op de regel `ANTHROPIC_API_KEY=...` (zelf typen, niet in een chat plakken).
+3. De server moet uitgaand HTTPS naar `api.anthropic.com` mogen (firewall/proxy).
+4. `nssm restart DocApp`
+
+Zonder sleutel werkt de rest van de app gewoon; opladen kan, maar de analyse meldt dan dat de sleutel ontbreekt.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell
