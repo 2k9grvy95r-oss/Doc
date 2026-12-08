@@ -74,10 +74,17 @@ def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
 def test_detail_reads_ean_and_specs(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "VERP", "", "", "", "ST", 0.5, "BE")]
     fake_pyodbc.results['FROM PUB."ItemEan"'] = [("5400000000017",), ("",)]
-    fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [("VOEDSEL", "JA")]
+    fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(12, 340, ""), (13, None, "70 g/m2")]
+    fake_pyodbc.results['FROM PUB."GrpSSpc"'] = [(12, "", "Voedselgeschiktheid"), (12, "dubbel", ""), (13, "Dikte", "")]
+    fake_pyodbc.results['FROM PUB."GrpSSpVl"'] = [(340, "Niet voedingsgeschikt")]
     art = OdbcErp("DSN=x", company="001").get_article("A1")
     assert art.ean_codes == ["5400000000017"]
-    assert art.specifications[0].spec_id == "VOEDSEL"
+    assert [(s.spec_id, s.name, s.value) for s in art.specifications] == [
+        ("12", "Voedselgeschiktheid", "Niet voedingsgeschikt"),
+        ("13", "Dikte", "70 g/m2"),
+    ]
+    lookup_sql, lookup_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."GrpSSpc"' in q)
+    assert '"Company"' not in lookup_sql and lookup_params == (12, 13)
     assert art.weight == 0.5
 
 

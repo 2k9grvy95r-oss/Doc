@@ -9,7 +9,7 @@ def test_detail_demo(client, user_headers):
     assert r.status_code == 200
     body = r.json()
     assert body["ean_codes"] == ["5400000000017"]
-    assert {"spec_id": "VOEDSELGESCHIKT", "value": "JA"} in body["specifications"]
+    assert {"spec_id": "2", "name": "Voedselgeschiktheid", "value": "Wel voedselgeschikt"} in body["specifications"]
 
 
 def test_detail_not_found(client, user_headers):

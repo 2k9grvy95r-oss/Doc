@@ -11,8 +11,8 @@ _ARTICLES = [
         origin_country="BE",
         ean_codes=["5400000000017"],
         specifications=[
-            ArticleSpec(spec_id="MATERIAAL", value="PP"),
-            ArticleSpec(spec_id="VOEDSELGESCHIKT", value="JA"),
+            ArticleSpec(spec_id="1", name="Materiaal", value="PP"),
+            ArticleSpec(spec_id="2", name="Voedselgeschiktheid", value="Wel voedselgeschikt"),
         ],
     ),
     ArticleDetail(
@@ -25,8 +25,8 @@ _ARTICLES = [
         origin_country="DE",
         ean_codes=[],
         specifications=[
-            ArticleSpec(spec_id="MATERIAAL", value="PET"),
-            ArticleSpec(spec_id="VOEDSELGESCHIKT", value="JA"),
+            ArticleSpec(spec_id="1", name="Materiaal", value="PET"),
+            ArticleSpec(spec_id="2", name="Voedselgeschiktheid", value="Wel voedselgeschikt"),
         ],
     ),
     ArticleDetail(
@@ -34,7 +34,7 @@ _ARTICLES = [
         description="Kartonnen doos 40x30x20",
         groups=["VERP", "KARTON", "", ""],
         stock_unit="ST",
-        specifications=[ArticleSpec(spec_id="VOEDSELGESCHIKT", value="NEE")],
+        specifications=[ArticleSpec(spec_id="2", name="Voedselgeschiktheid", value="Niet voedingsgeschikt")],
     ),
 ]
 

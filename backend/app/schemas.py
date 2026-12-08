@@ -32,6 +32,7 @@ class ArticleSummary(BaseModel):
 
 class ArticleSpec(BaseModel):
     spec_id: str
+    name: str = ""
     value: str
 
 

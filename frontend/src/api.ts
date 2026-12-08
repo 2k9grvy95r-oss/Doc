@@ -7,7 +7,7 @@ export type ArticleDetail = ArticleSummary & {
   weight: number | null
   origin_country: string
   ean_codes: string[]
-  specifications: { spec_id: string; value: string }[]
+  specifications: { spec_id: string; name: string; value: string }[]
 }
 
 export class ApiError extends Error {

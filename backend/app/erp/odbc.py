@@ -3,9 +3,15 @@
 Tabellen (databank odisy, schema PUB):
 - ItemMst: artikel (ItemNum, DescTxt1, DescTxt2, Group1-4, StockUnit, ItemWeight, OrigCCtry)
 - ItemEan: EAN/DUN-codes (ItemNum, EanDunCode)
-- ItemGrpS: specificaties per artikel (ItemNum, SpcID, SpecVal)
+- ItemGrpS: specificaties per artikel (ItemNum, SpcID, SpcValId, SpecVal)
+- GrpSSpc: naam van een specificatie (SpcID -> SpecLabel/SpecName)
+- GrpSSpVl: keuzewaarde van een specificatie (SpcValId -> SpecVal)
 
-Welke specificatiecodes op de DoC komen, ligt nog niet vast; daarom geven we
+ItemGrpS.SpecVal is meestal leeg; de echte waarde zit in GrpSSpVl via SpcValId.
+De opzoektabellen GrpSSpc en GrpSSpVl filteren we niet op Company, omdat Company
+niet in elke tabel dezelfde waarde heeft (bv. leeg in ItemMst, "ACE" elders).
+
+Welke specificaties op de DoC komen, ligt nog niet vast; daarom geven we
 voorlopig alle specificaties van het artikel terug.
 """
 
@@ -20,6 +26,13 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 def _s(value) -> str:
     return "" if value is None else str(value).strip()
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 class OdbcErp:
@@ -53,6 +66,24 @@ class OdbcErp:
             raise ErpError(f"Fout bij het lezen uit het ERP: {exc}") from exc
         finally:
             conn.close()
+
+    def _lookup(self, cur, table: str, key: str, columns: tuple[str, ...], ids) -> dict[int, str]:
+        """Zoek tekst op voor gehele sleutels; per sleutel wint de eerste niet-lege kolom."""
+        keys = sorted({k for k in (_int(i) for i in ids) if k is not None})
+        if not keys:
+            return {}
+        placeholders = ", ".join("?" for _ in keys)
+        cur.execute(
+            f'SELECT "{key}", {", ".join(f'"{c}"' for c in columns)} FROM {self._table(table)} WHERE "{key}" IN ({placeholders})',
+            *keys,
+        )
+        found: dict[int, str] = {}
+        for row in cur.fetchall():
+            k = _int(row[0])
+            v = next((_s(x) for x in row[1:] if _s(x)), "")
+            if k is not None and v and k not in found:
+                found[k] = v
+        return found
 
     def ping(self) -> None:
         with self._cursor() as cur:
@@ -102,12 +133,22 @@ class OdbcErp:
             )
             eans = [_s(r[0]) for r in cur.fetchall() if _s(r[0])]
             cur.execute(
-                f'SELECT "SpcID", "SpecVal" FROM {self._table("ItemGrpS")} '
+                f'SELECT "SpcID", "SpcValId", "SpecVal" FROM {self._table("ItemGrpS")} '
                 f'WHERE "Company" = ? AND "ItemNum" = ?',
                 self._company,
                 item_num,
             )
-            specs = [ArticleSpec(spec_id=_s(r[0]), value=_s(r[1])) for r in cur.fetchall()]
+            spec_rows = cur.fetchall()
+            names = self._lookup(cur, "GrpSSpc", "SpcID", ("SpecLabel", "SpecName"), [r[0] for r in spec_rows])
+            values = self._lookup(cur, "GrpSSpVl", "SpcValId", ("SpecVal",), [r[1] for r in spec_rows])
+            specs = [
+                ArticleSpec(
+                    spec_id=_s(r[0]),
+                    name=names.get(_int(r[0]), ""),
+                    value=values.get(_int(r[1])) or _s(r[2]),
+                )
+                for r in spec_rows
+            ]
         return ArticleDetail(
             item_num=_s(row[0]),
             description=_s(row[1]),

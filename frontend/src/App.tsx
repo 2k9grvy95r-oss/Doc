@@ -112,7 +112,7 @@ function Articles() {
             <tbody>
               {selected.specifications.map((s) => (
                 <tr key={s.spec_id}>
-                  <td>{s.spec_id}</td>
+                  <td>{s.name || s.spec_id}</td>
                   <td>{s.value}</td>
                 </tr>
               ))}
