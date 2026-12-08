@@ -46,7 +46,7 @@ def test_render_fills_erp_and_marks_supplier_fields():
     ), ctx)
     text = text_of(out)
     assert "DEMO-1001: Barquette PP 500 ml transparente" in text
-    assert "500 / DOOS - 6,5" in text
+    assert "500 / VERP - 6,5" in text
     assert "[material_type]" in text  # komt later uit de leveranciers-DoC
     assert "Nico & Co" in text
     assert "Apte au contact alimentaire" in text

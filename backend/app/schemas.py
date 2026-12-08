@@ -40,10 +40,10 @@ class ArticleSpec(BaseModel):
 
 
 class Packaging(BaseModel):
-    """De verpakkingseenheid met het vinkje Colli in het ERP (ItemUnit)."""
+    """De verpakkingseenheid (ItemUnit met eenheid VERP) in het ERP."""
 
     unit: str
-    quantity: float | None = None  # aantal voorraadeenheden per colli
+    quantity: float | None = None  # aantal voorraadeenheden per verpakking
     gross_weight: float | None = None
     net_weight: float | None = None
 

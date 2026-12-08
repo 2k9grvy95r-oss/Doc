@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     erp_adeq_connection: str = ""
     erp_language: str = "N"
     erp_spec_group_type: str = "E-SHOP"
+    # Eenheid in ItemUnit die als verpakking op de DoC komt.
+    erp_package_unit: str = "VERP"
 
 
 @lru_cache

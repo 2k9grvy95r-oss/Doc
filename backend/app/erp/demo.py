@@ -23,7 +23,7 @@ _ARTICLES = [
             ),
         ],
         descriptions={"nl": "PP bakje 500 ml transparant", "fr": "Barquette PP 500 ml transparente", "en": "PP tray 500 ml transparent"},
-        packaging=Packaging(unit="DOOS", quantity=500, gross_weight=6.5, net_weight=6.0),
+        packaging=Packaging(unit="VERP", quantity=500, gross_weight=6.5, net_weight=6.0),
     ),
     ArticleDetail(
         item_num="DEMO-1002",

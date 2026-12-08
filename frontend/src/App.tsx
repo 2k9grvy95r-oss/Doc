@@ -187,7 +187,7 @@ function Articles() {
             <dd>{selected.origin_country || '–'}</dd>
             <dt>EAN</dt>
             <dd>{selected.ean_codes.join(', ') || '–'}</dd>
-            <dt>Colli</dt>
+            <dt>Verpakking</dt>
             <dd>
               {selected.packaging
                 ? `${selected.packaging.quantity ?? '?'} ${selected.stock_unit} / ${selected.packaging.unit}`

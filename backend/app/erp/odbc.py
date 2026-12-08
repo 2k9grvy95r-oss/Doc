@@ -34,7 +34,7 @@ omdat de DoC in die drie talen gemaakt wordt.
 
 Verpakking: odisy ItemUnit bevat per artikel de eenheden met omrekening naar de
 voorraadeenheid (ConvCount / ConvDenom) en gewichten. De DoC gebruikt de eenheid
-met het vinkje Colli (afspraak met Nico, 8/12/2026).
+VERP, met het aantal stuks (Nico, 8/12/2026; instelling ERP_PACKAGE_UNIT).
 """
 
 import re
@@ -80,6 +80,7 @@ class OdbcErp:
         adeq_connection_string: str = "",
         language: str = "N",
         spec_group_type: str = "E-SHOP",
+        package_unit: str = "VERP",
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -91,6 +92,7 @@ class OdbcErp:
         self._schema = schema
         self._language = language
         self._spec_group_type = spec_group_type
+        self._package_unit = package_unit.strip().upper()
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 
     DISTINCT_TTL_SECONDS = 3600
@@ -229,14 +231,14 @@ class OdbcErp:
     def _packaging(self, cur, item_num: str) -> Packaging | None:
         rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", "ItemUnit", "RecCode"))
         cur.execute(
-            f'SELECT "UnitMeas", "ConvCount", "ConvDenom", "Colli", "BrutWeight", "NetWeight" '
+            f'SELECT "UnitMeas", "ConvCount", "ConvDenom", "BrutWeight", "NetWeight" '
             f'FROM {self._table("ItemUnit")} WHERE {rc_sql} AND "Company" = ? AND "ItemNum" = ?',
             *rc,
             self._company,
             item_num,
         )
-        for unit, count, denom, colli, gross, net in cur.fetchall():
-            if not colli or not _s(unit):
+        for unit, count, denom, gross, net in cur.fetchall():
+            if _s(unit).upper() != self._package_unit:
                 continue
             count, denom = _float(count), _float(denom)
             quantity = count / denom if count is not None and denom else count

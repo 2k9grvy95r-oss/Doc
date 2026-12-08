@@ -100,7 +100,7 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
         (77, "Bakje NL", "N"),
         (77, "Barquette", "F"),
     ]
-    fake_pyodbc.results['FROM PUB."ItemUnit"'] = [("ST", 1, 1, 0, 0.01, 0.01), ("DOOS", 1000, 2, 1, 6.5, 6.0)]
+    fake_pyodbc.results['FROM PUB."ItemUnit"'] = [("ST", 1, 1, 0.01, 0.01), ("DOOS", 50, 1, 1, 1), ("VERP", 1000, 2, 6.5, 6.0)]
     erp = OdbcErp("DSN=x", company="001", adeq_connection_string="DSN=adeq")
     art = erp.get_article("A1")
     assert art.ean_codes == ["5400000000017"]
@@ -119,7 +119,7 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
     assert art.specifications[2].names == {"nl": "Kleur", "fr": "Couleur"}
     assert art.specifications[1].names == {"nl": "Dikte", "fr": "Dikte", "en": "Dikte"}
     assert art.description == "Bakje" and art.descriptions == {"nl": "Bakje NL", "fr": "Barquette", "en": "Bakje"}
-    assert art.packaging.unit == "DOOS" and art.packaging.quantity == 500 and art.packaging.gross_weight == 6.5
+    assert art.packaging.unit == "VERP" and art.packaging.quantity == 500 and art.packaging.gross_weight == 6.5
     grps_sql, grps_params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."ItemGrpS"' in q and "DISTINCT" not in q)
     assert '"RecCode" IN (?, ?)' in grps_sql and grps_params == ("", "C", "001", "A1")
     assert art.weight == 0.5
