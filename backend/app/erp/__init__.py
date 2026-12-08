@@ -1,0 +1,29 @@
+"""Leesverbinding met het ERP (Adequat op Progress OpenEdge).
+
+De DoC-app schrijft nooit naar het ERP. Er zijn twee bronnen:
+- DemoErp: vaste testgegevens, voor ontwikkeling en tests zonder ERP.
+- OdbcErp: de echte Progress-databank via ODBC, alleen lezen.
+"""
+
+from functools import lru_cache
+
+from ..config import get_settings
+from .base import ErpSource
+from .demo import DemoErp
+
+
+@lru_cache
+def get_erp() -> ErpSource:
+    settings = get_settings()
+    if settings.erp_mode == "odbc":
+        from .odbc import OdbcErp
+
+        return OdbcErp(
+            connection_string=settings.erp_odbc_connection,
+            company=settings.erp_company,
+            schema=settings.erp_schema,
+        )
+    return DemoErp()
+
+
+__all__ = ["ErpSource", "get_erp"]
