@@ -29,6 +29,57 @@ export type Template = {
   fields: string[]
   unknown: string[]
 }
+export type TemplateSet = {
+  id: number
+  name: string
+  is_default: boolean
+  has_design: boolean
+  updated_by: string
+  updated_at: string
+  files: Template[]
+}
+export type Texts = Partial<Record<Language, string>>
+export type Style = {
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  size?: number | null
+  color?: string | null
+  background?: string | null
+  align?: 'left' | 'center' | 'right' | 'justify' | null
+  font?: string | null
+}
+export type DesignRow = { label: Texts; value: Texts }
+export type BlockType = 'text' | 'fields' | 'specs' | 'legal' | 'image' | 'pagebreak' | 'spacer'
+export type Block = {
+  id: string
+  type: BlockType
+  text?: Texts
+  style?: Style
+  rows?: DesignRow[]
+  header?: DesignRow | null
+  label_width?: number
+  borders?: boolean
+  label_bold?: boolean
+  label_background?: string | null
+  value_mode?: 'lang' | 'all'
+  image?: string | null
+  width_mm?: number
+}
+export type Design = {
+  font: string
+  size: number
+  margin_mm: number
+  header_image: string | null
+  header_width_mm: number
+  header_align: 'left' | 'center' | 'right'
+  footer: Texts
+  page_numbers: boolean
+  blocks: Block[]
+}
+export type FieldDef = { key: string; label: Record<Language, string>; per_lang?: boolean }
+export type FieldGroup = { name: string; source: 'erp' | 'supplier' | 'general'; fields: FieldDef[] }
+export type Sample = { values: Record<string, string>; specs: { label: string; value: string; value_all: string }[] }
 
 export class ApiError extends Error {
   status: number
@@ -87,14 +138,27 @@ export const me = () => request<User>('/api/auth/me')
 export const searchArticles = (q: string) => request<ArticleSummary[]>(`/api/articles?q=${encodeURIComponent(q)}`)
 export const getArticle = (itemNum: string) => request<ArticleDetail>(`/api/articles/${encodeURIComponent(itemNum)}`)
 
-export const listTemplates = () => request<Template[]>('/api/templates')
-export function uploadTemplate(language: Language, file: File) {
+export const listTemplates = () => request<TemplateSet[]>('/api/templates')
+export const createTemplate = (name: string, copy_from: number | null) =>
+  request<TemplateSet>('/api/templates', json('POST', { name, copy_from }))
+export const updateTemplate = (id: number, data: { name?: string; is_default?: boolean }) =>
+  request<TemplateSet>(`/api/templates/${id}`, json('PATCH', data))
+export const deleteTemplate = (id: number) => send(`/api/templates/${id}`, { method: 'DELETE' })
+export function uploadTemplate(setId: number, language: Language, file: File) {
   const body = new FormData()
   body.append('language', language)
   body.append('file', file)
-  return request<Template>('/api/templates', { method: 'POST', body })
+  return request<TemplateSet>(`/api/templates/${setId}/files`, { method: 'POST', body })
 }
-export const downloadTemplate = (t: Template) => download(`/api/templates/${t.id}/download`, t.filename)
+export const downloadTemplate = (t: Template) => download(`/api/templates/files/${t.id}/download`, t.filename)
+export const getDesign = (id: number) => request<Design>(`/api/templates/${id}/design`)
+export const saveDesign = (id: number, design: Design) => request<Design>(`/api/templates/${id}/design`, json('PUT', design))
+export const publishDesign = (id: number) => request<TemplateSet>(`/api/templates/${id}/publish`, { method: 'POST' })
+export const downloadDesign = (id: number, lang: Language, name: string) =>
+  download(`/api/templates/${id}/design/docx?lang=${lang}`, `${name} - ${lang.toUpperCase()}.docx`)
+export const fieldCatalog = () => request<FieldGroup[]>('/api/templates/fields')
+export const sampleValues = (itemNum: string, lang: Language) =>
+  request<Sample>(`/api/templates/sample?item_num=${encodeURIComponent(itemNum)}&lang=${lang}`)
 export const downloadProductfiche = (itemNum: string, lang: Language) =>
   download(`/api/articles/${encodeURIComponent(itemNum)}/productfiche?lang=${lang}`, `DoC ${itemNum} ${lang.toUpperCase()}.docx`)
 
@@ -210,6 +274,7 @@ export type Dossier = {
   supplier_num: string
   name: string
   archived: boolean
+  template_set_id: number | null
   created_at: string
   item_count: number
   latest: DocInfo | null
@@ -255,9 +320,10 @@ export async function fileUrl(docId: number, fileId: number): Promise<string> {
   const res = await send(`/api/documents/${docId}/files/${fileId}`)
   return URL.createObjectURL(await res.blob())
 }
-export const downloadDoc = (itemNum: string, lang: Language, docId: number) =>
+export const downloadDoc = (itemNum: string, lang: Language, docId: number, templateId: number | null) =>
   download(
-    `/api/articles/${encodeURIComponent(itemNum)}/productfiche?lang=${lang}&doc_id=${docId}`,
+    `/api/articles/${encodeURIComponent(itemNum)}/productfiche?lang=${lang}&doc_id=${docId}` +
+      (templateId ? `&template_id=${templateId}` : ''),
     `DoC ${itemNum} ${lang.toUpperCase()}.docx`,
   )
 

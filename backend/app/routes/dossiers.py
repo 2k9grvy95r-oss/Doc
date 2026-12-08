@@ -11,7 +11,7 @@ from ..analysis import active_requirements, analysis_inputs, analyze_document, a
 from ..db import get_db, get_session_factory
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
-from ..models import Dossier, DossierItem, Question, Requirement, SupplierDoc, SupplierFile, User
+from ..models import Dossier, DossierItem, Question, Requirement, SupplierDoc, SupplierFile, TemplateSet, User
 from ..schemas import SupplierSummary
 from ..security import get_current_user
 from .common import get_ai_factory, read_upload
@@ -31,6 +31,7 @@ class DossierUpdate(BaseModel):
     supplier_num: str | None = None
     name: str | None = None
     archived: bool | None = None
+    template_set_id: int | None = None
 
 
 class ItemIn(BaseModel):
@@ -93,6 +94,7 @@ class DossierOut(BaseModel):
     supplier_num: str
     name: str
     archived: bool
+    template_set_id: int | None
     created_at: datetime
     item_count: int
     latest: DocOut | None
@@ -164,7 +166,7 @@ def _dossier_out(d: Dossier) -> DossierOut:
     latest = d.documents[0] if d.documents else None
     return DossierOut(
         id=d.id, supplier_name=d.supplier_name, supplier_num=d.supplier_num, name=d.name, archived=d.archived,
-        created_at=d.created_at, item_count=len(d.items),
+        template_set_id=d.template_set_id, created_at=d.created_at, item_count=len(d.items),
         latest=_doc_out(latest, True) if latest else None, summary=summary(latest) if latest else None,
     )
 
@@ -268,6 +270,8 @@ def get_dossier(dossier_id: int, db: Session = Depends(get_db)):
 @router.patch("/dossiers/{dossier_id}", response_model=DossierDetail)
 def update_dossier(dossier_id: int, body: DossierUpdate, db: Session = Depends(get_db)):
     d = _get_dossier(db, dossier_id)
+    if body.template_set_id is not None and db.get(TemplateSet, body.template_set_id) is None:
+        raise HTTPException(status_code=404, detail="Sjabloon niet gevonden")
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(d, key, value)
     db.commit()

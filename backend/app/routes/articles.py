@@ -43,14 +43,18 @@ def productfiche(
     item_num: str,
     lang: str = Query("nl", pattern="^(nl|fr|en)$"),
     doc_id: int | None = Query(None, description="Leveranciers-DoC waarvan de waarden ingevuld worden"),
+    template_id: int | None = Query(None, description="Sjabloon; zonder: het standaardsjabloon"),
     erp: ErpSource = Depends(get_erp),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Het sjabloon van deze taal, ingevuld met de gegevens van het artikel (Word)."""
-    template = current_template(db, lang)
+    template = current_template(db, lang, template_id)
     if template is None:
-        raise HTTPException(status_code=404, detail=f"Er is nog geen sjabloon opgeladen voor taal {lang.upper()}")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Dit sjabloon heeft nog geen Word-bestand voor taal {lang.upper()}: neem het eerst in gebruik",
+        )
     article = detail(item_num, erp)
     context = build_context(article, lang, user.name)
     if doc_id is not None:

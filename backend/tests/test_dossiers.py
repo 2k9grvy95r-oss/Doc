@@ -125,7 +125,9 @@ def test_dossier_flow_with_questions_and_doc(client, user_headers, fake_ai):
     assert doc["summary"]["ready"] is True
 
     # DoC maken met de waarden van de leverancier.
-    client.post("/api/templates", data={"language": "nl"}, headers=user_headers, files={"file": ("s.docx", make_template(
+    t_set = client.post("/api/templates", json={"name": "Standaard"}, headers=user_headers).json()
+    client.post(f"/api/templates/{t_set['id']}/files", data={"language": "nl"}, headers=user_headers,
+                files={"file": ("s.docx", make_template(
         "Materiaal: {{ material_type }}", "PFAS: {{ pfas }}", "BPA: {{ bpa_declaration }}", "Versie {{ version }}",
         with_specs=False))})
     out = client.get(f"/api/articles/DEMO-1001/productfiche?lang=nl&doc_id={doc['id']}", headers=user_headers)

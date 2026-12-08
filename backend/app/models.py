@@ -24,12 +24,37 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class TemplateSet(Base):
+    """Een sjabloon met een naam (bv. "ACE standaard DoC"), met een Word-bestand per taal.
+
+    design is het ontwerp uit de sjabloonmaker (JSON); leeg als het sjabloon enkel uit
+    opgeladen Word-bestanden bestaat.
+    """
+
+    __tablename__ = "template_sets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    design: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    files: Mapped[list["DocTemplate"]] = relationship(
+        back_populates="template_set", cascade="all, delete-orphan", order_by="DocTemplate.id"
+    )
+
+
 class DocTemplate(Base):
-    """Word-sjabloon per taal; de laatst opgeladen versie is in gebruik."""
+    """Word-sjabloon per taal binnen een sjabloon; de laatst opgeladen versie is in gebruik."""
 
     __tablename__ = "doc_templates"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    template_set_id: Mapped[int | None] = mapped_column(
+        ForeignKey("template_sets.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    template_set: Mapped[TemplateSet | None] = relationship(back_populates="files")
     language: Mapped[str] = mapped_column(String(2), index=True)
     filename: Mapped[str] = mapped_column(String(255))
     content: Mapped[bytes] = mapped_column(LargeBinary)
@@ -88,6 +113,9 @@ class Dossier(Base):
     supplier_num: Mapped[str] = mapped_column(String(50), default="")
     name: Mapped[str] = mapped_column(String(255))
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    template_set_id: Mapped[int | None] = mapped_column(
+        ForeignKey("template_sets.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     items: Mapped[list["DossierItem"]] = relationship(

@@ -78,3 +78,70 @@ table.fields td { vertical-align: top; }
 .manual ol { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .manual .link { margin-right: 8px; }
 textarea.prompt { min-height: 40px; height: 40px; font-size: 11px; margin-top: 4px; }
+button.danger { background: #fff; color: #a40e26; border: 1px solid #f0b4bc; }
+/* sjabloonmaker */
+main:has(> .tm) { padding: 12px 16px; }
+.tm { display: flex; flex-direction: column; gap: 10px; }
+.tm-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tm-top .row { align-items: center; }
+.tm-title { margin: 0; font-size: 18px; }
+.tm-tabs { display: flex; border: 1px solid #c9ccd1; border-radius: 6px; overflow: hidden; }
+.tm-tabs button { background: #fff; color: #1f2328; border-radius: 0; padding: 6px 14px; }
+.tm-tabs button.on { background: #1f6feb; color: #fff; }
+.tm-sample input { width: 170px; padding: 6px 8px; }
+.tm-sample button { padding: 6px 10px; }
+.tm-notice { background: #dafbe1; color: #116329; padding: 8px 12px; border-radius: 6px; margin: 0; }
+.tm-toolbar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; background: #fff; border: 1px solid #e3e5e8; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+.tm-toolbar select { padding: 4px; }
+.tm-sep { width: 1px; height: 22px; background: #e3e5e8; margin: 0 4px; }
+.tm-tool { min-width: 30px; height: 30px; padding: 0 6px; background: none; color: #1f2328; border: 1px solid transparent; border-radius: 4px; }
+.tm-tool.wide { padding: 0 8px; font-size: 13px; }
+.tm-tool.on { border-color: #1f6feb; background: #eef4ff; }
+.tm-tool:hover:not(:disabled) { background: #f5f6f8; }
+.tm-swatch { width: 20px; height: 20px; padding: 0; border-radius: 4px; border: 1px solid #c9ccd1; }
+.tm-swatch.on { outline: 2px solid #1f6feb; outline-offset: 1px; }
+.tm-swatch.none { background: linear-gradient(135deg, #fff 45%, #c62828 47%, #c62828 53%, #fff 55%); }
+.tm-color { width: 26px; height: 24px; padding: 0; border: 0; background: none; }
+.tm-body { display: grid; grid-template-columns: 260px minmax(0, 1fr) 280px; gap: 12px; align-items: start; }
+.tm-panel { background: #fff; border: 1px solid #e3e5e8; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+.tm-panel h3 { margin: 4px 0; font-size: 14px; }
+.tm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tm-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.tm-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 12px; font-size: 12.5px; background: #eef4ff; color: #0b4fb8; border: 1px solid #c9dcff; cursor: grab; white-space: nowrap; font-weight: 400; font-style: normal; line-height: 1.5; }
+.tm-chip.erp { background: #e9f7ee; color: #116329; border-color: #b8e3c6; }
+.tm-chip.supplier { background: #fff8e6; color: #7d4e00; border-color: #f0d9a0; }
+.tm-chip.block { background: #f5f6f8; color: #1f2328; border-color: #e3e5e8; border-radius: 6px; justify-content: center; }
+.tm-chip.unknown { background: #ffebe9; color: #a40e26; border-color: #f0b4bc; }
+.tm-value { background: #e9f7ee; border-radius: 3px; padding: 0 2px; }
+.tm-canvas { min-width: 0; display: flex; justify-content: center; padding: 0 0 40px; }
+.tm-page { width: 100%; max-width: 794px; min-height: 1123px; background: #fff; border: 1px solid #e3e5e8; box-shadow: 0 2px 10px rgba(0,0,0,.07); color: #1f2328; display: flex; flex-direction: column; }
+.tm-header { margin-bottom: 8px; }
+.tm-footer { margin-top: auto; padding-top: 24px; text-align: center; color: #656d76; }
+.tm-block { position: relative; border: 1px dashed transparent; border-radius: 4px; padding: 3px 6px 3px 6px; cursor: pointer; }
+.tm-block:hover { border-color: #c9ccd1; }
+.tm-block.selected { border: 1px solid #1f6feb; background: #f6fbff; cursor: default; }
+.tm-block.over { border-color: #1f6feb; background: #eef4ff; }
+.tm-handle { position: absolute; left: -20px; top: 2px; color: #8c959f; cursor: grab; font-size: 13px; opacity: 0; user-select: none; }
+.tm-block:hover .tm-handle, .tm-block.selected .tm-handle { opacity: 1; }
+.tm-label { position: absolute; top: -10px; right: 6px; background: #1f6feb; color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 3px; }
+.tm-line { min-height: 1.3em; white-space: pre-wrap; margin-bottom: 4px; }
+.tm-edit { width: 100%; border: 1px solid #c9dcff; border-radius: 4px; padding: 2px 4px; font: inherit; min-height: 0; resize: none; background: #fff; overflow: hidden; line-height: 1.4; }
+.tm-drop { height: 6px; border-radius: 3px; font-size: 11px; color: #1f6feb; text-align: center; transition: height .1s; }
+.tm-drop.on { height: 26px; border: 2px dashed #1f6feb; background: #eef4ff; line-height: 22px; }
+.tm-drop.last { height: 40px; border: 1px dashed #e3e5e8; color: #8c959f; line-height: 38px; margin-top: 8px; }
+.tm-drop.last.on { border: 2px dashed #1f6feb; color: #1f6feb; }
+.tm-break { border-top: 2px dashed #8c959f; text-align: center; color: #656d76; font-size: 11px; padding-top: 2px; margin: 6px -10px; background: #f5f6f8; }
+.tm-spacer { height: 1.2em; }
+.tm-placeholder { background: #f5f6f8; color: #656d76; font-size: 12px; padding: 16px; text-align: center; border-radius: 4px; }
+.tm-table { width: 100%; border-collapse: collapse; margin: 2px 0 8px; font-size: inherit; }
+.tm-table td { border: 0; padding: 4px 6px; vertical-align: top; }
+.tm-table.bordered td { border: 1px solid #b9c0cc; }
+.tm-table tr:hover { background: none; }
+.tm-table tbody tr { cursor: inherit; }
+.tm-loop td { background: #f5f6f8; color: #656d76; font-size: 12px; font-style: italic; }
+.tm-loop.supplier td { background: #fff8e6; color: #7d4e00; }
+.tm-addrow td { color: #1f6feb; font-size: 12px; text-align: center; border-style: dashed !important; }
+.tm-cell { display: flex; gap: 4px; align-items: start; }
+.tm-cell > :first-child { flex: 1; }
+.tm-panel .upload { text-align: center; font-size: 14px; }
+@media (max-width: 1100px) { .tm-body { grid-template-columns: 1fr; } .tm-panel { position: static; max-height: none; } }

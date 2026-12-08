@@ -100,8 +100,22 @@ function FieldCell({ doc, f, lang, onSaved }: { doc: api.DocDetail; f: api.Field
   )
 }
 
-function DocumentView({ docId, items, onChanged }: { docId: number; items: { item_num: string }[]; onChanged: () => void }) {
+function DocumentView({ docId, dossierId, items, onChanged }: { docId: number; dossierId: number; items: { item_num: string }[]; onChanged: () => void }) {
   const [doc, setDoc] = useState<api.DocDetail | null>(null)
+  const [templates, setTemplates] = useState<api.TemplateSet[]>([])
+  const [templateId, setTemplateId] = useState<number | null>(null)
+  useEffect(() => {
+    Promise.all([api.listTemplates(), api.getDossier(dossierId)]).then(([sets, dossier]) => {
+      setTemplates(sets)
+      const chosen = sets.find((t) => t.id === dossier.template_set_id) ?? sets.find((t) => t.is_default) ?? sets[0]
+      setTemplateId(chosen?.id ?? null)
+    }, () => setTemplates([]))
+  }, [dossierId])
+  function chooseTemplate(id: number) {
+    setTemplateId(id)
+    // Per dossier onthouden, zodat het de volgende keer al gekozen is.
+    api.updateDossier(dossierId, { template_set_id: id }).catch((err) => setError(errorText(err, 'Opslaan mislukt')))
+  }
   const [preview, setPreview] = useState<{ url: string; type: string } | null>(null)
   const [error, setError] = useState('')
   const load = useCallback(() => {
@@ -135,7 +149,7 @@ function DocumentView({ docId, items, onChanged }: { docId: number; items: { ite
       if (!window.confirm(`Let op:\n- ${lines.join('\n- ')}\n\nToch een DoC maken?`)) return
     }
     try {
-      await api.downloadDoc(itemNum, lang, doc.id)
+      await api.downloadDoc(itemNum, lang, doc.id, templateId)
     } catch (err) {
       setError(errorText(err, 'DoC maken mislukt'))
     }
@@ -205,6 +219,18 @@ function DocumentView({ docId, items, onChanged }: { docId: number; items: { ite
             </p>
             <SummaryBadges s={doc.summary} />
             <h3>DoC maken</h3>
+            <label className="row">
+              Sjabloon
+              <select value={templateId ?? ''} onChange={(e) => chooseTemplate(Number(e.target.value))}>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.is_default ? ' (standaard)' : ''}
+                    {t.files.length < 3 ? ' – nog niet in gebruik genomen' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
             <table>
               <tbody>
                 {items.map((i) => (
@@ -546,6 +572,7 @@ export default function Dossiers() {
     return (
       <DocumentView
         docId={openDoc.id}
+        dossierId={selected ?? 0}
         items={openDoc.items}
         onChanged={() => {
           setOpenDoc(null)
