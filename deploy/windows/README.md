@@ -65,6 +65,21 @@ Het lezen van regelgevingen en leveranciers-DoC's gebeurt met de Claude API van 
 
 Zonder sleutel werkt de rest van de app gewoon; opladen kan, maar de analyse meldt dan dat de sleutel ontbreekt.
 
+## 4c. Aanmelden met het Windows-account (Active Directory)
+
+1. Maak in Active Directory twee groepen: `DocApp-gebruikers` (wie de app mag gebruiken) en
+   `DocApp-beheerders` (wie gebruikers mag beheren). Zet de collega's erin.
+2. Vul in `C:\Apps\doc\backend\.env` in (zie `.env.example`):
+   - `AD_DOMAIN=` de DNS-naam van het domein (in PowerShell: `$env:USERDNSDOMAIN`)
+   - `AD_SERVER=ldaps://<naam van een domeincontroller>` (of `ldap://<domein>` als LDAPS niet ingesteld is;
+     dan gaat het wachtwoord onversleuteld over het interne netwerk)
+   - `AD_GROUP=DocApp-gebruikers` en `AD_ADMIN_GROUP=DocApp-beheerders`
+3. `nssm restart DocApp`
+
+Collega's melden zich daarna aan met hun Windows-gebruikersnaam en -wachtwoord en komen bij hun eerste
+aanmelding vanzelf in de lijst onder Gebruikers. Wie uit de groep gaat, kan niet meer binnen.
+De beheerder met e-mail en wachtwoord blijft werken, ook als AD onbereikbaar is.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell

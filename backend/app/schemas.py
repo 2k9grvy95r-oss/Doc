@@ -14,6 +14,13 @@ class UserOut(BaseModel):
     name: str
     is_admin: bool
     is_active: bool
+    auth_source: str = "local"
+    username: str = ""
+
+
+class UserUpdate(BaseModel):
+    is_admin: bool | None = None
+    is_active: bool | None = None
 
 
 class UserCreate(BaseModel):

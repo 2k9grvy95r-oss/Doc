@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     # Eenheid in ItemUnit die als verpakking op de DoC komt.
     erp_package_unit: str = "VERP"
 
+    # Aanmelden met het Windows-account (Active Directory via LDAP). Leeg = uit.
+    ad_server: str = ""  # bv. ldaps://dc01.dmcorne.local of ldap://dmcorne.local
+    ad_domain: str = ""  # DNS-naam van het domein, bv. dmcorne.local
+    ad_base_dn: str = ""  # leeg = afgeleid van ad_domain (DC=dmcorne,DC=local)
+    ad_group: str = ""  # enkel leden van deze AD-groep mogen binnen (leeg = alle domeingebruikers)
+    ad_admin_group: str = ""  # leden van deze groep worden beheerder in de app
+
     # AI voor het lezen van regelgevingen en leveranciers-DoC's (Claude API).
     # De sleutel typt de beheerder zelf in .env op de server.
     anthropic_api_key: str = ""

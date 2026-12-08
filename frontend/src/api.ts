@@ -1,6 +1,14 @@
 const TOKEN_KEY = 'docapp-token'
 
-export type User = { id: number; email: string; name: string; is_admin: boolean }
+export type User = {
+  id: number
+  email: string
+  name: string
+  is_admin: boolean
+  is_active: boolean
+  auth_source: 'local' | 'ad'
+  username: string
+}
 export type ArticleSummary = { item_num: string; description: string; description2: string; groups: string[] }
 export type ArticleDetail = ArticleSummary & {
   stock_unit: string
@@ -249,3 +257,11 @@ async function openInTab(path: string) {
   const res = await send(path)
   window.open(URL.createObjectURL(await res.blob()), '_blank')
 }
+
+// ---- Gebruikers ----
+export const authConfig = () => request<{ ad: boolean; domain: string }>('/api/auth/config')
+export const listUsers = () => request<User[]>('/api/users')
+export const updateUser = (id: number, data: { is_admin?: boolean; is_active?: boolean }) =>
+  request<User>(`/api/users/${id}`, json('PATCH', data))
+export const createUser = (email: string, name: string, password: string) =>
+  request<User>('/api/users', json('POST', { email, name, password }))

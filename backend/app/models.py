@@ -19,6 +19,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    auth_source: Mapped[str] = mapped_column(String(10), default="local")  # local of ad
+    username: Mapped[str] = mapped_column(String(255), default="", index=True)  # Windows-gebruikersnaam (AD)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

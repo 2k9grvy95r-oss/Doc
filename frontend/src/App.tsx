@@ -2,12 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react'
 import * as api from './api'
 import Dossiers from './pages/Dossiers'
 import Regulations from './pages/Regulations'
+import Users from './pages/Users'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [ad, setAd] = useState<{ ad: boolean; domain: string } | null>(null)
+  useEffect(() => {
+    api.authConfig().then(setAd, () => setAd(null))
+  }, [])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -27,8 +32,8 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
     <form className="card login" onSubmit={submit}>
       <h1>DoC-app</h1>
       <label>
-        E-mailadres
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
+        {ad?.ad ? 'Windows-gebruikersnaam of e-mailadres' : 'E-mailadres'}
+        <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoFocus required />
       </label>
       <label>
         Wachtwoord
@@ -234,7 +239,7 @@ function Articles() {
 export default function App() {
   const [user, setUser] = useState<api.User | null>(null)
   const [checking, setChecking] = useState(!!api.getToken())
-  const [page, setPage] = useState<'dossiers' | 'regulations' | 'articles' | 'templates'>('dossiers')
+  const [page, setPage] = useState<'dossiers' | 'regulations' | 'articles' | 'templates' | 'users'>('dossiers')
 
   useEffect(() => {
     if (!api.getToken()) return
@@ -278,12 +283,18 @@ export default function App() {
         <button className={page === 'templates' ? 'active' : ''} onClick={() => setPage('templates')}>
           Sjablonen
         </button>
+        {user.is_admin && (
+          <button className={page === 'users' ? 'active' : ''} onClick={() => setPage('users')}>
+            Gebruikers
+          </button>
+        )}
       </nav>
       <main>
         {page === 'dossiers' && <Dossiers />}
         {page === 'regulations' && <Regulations />}
         {page === 'articles' && <Articles />}
         {page === 'templates' && <Templates />}
+        {page === 'users' && user.is_admin && <Users me={user} />}
       </main>
     </>
   )
