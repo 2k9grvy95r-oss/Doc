@@ -17,6 +17,9 @@ class FakeCursor:
 
     def execute(self, sql, *params):
         self._log.append((sql, params))
+        if "SELECT DISTINCT" in sql and not any("DISTINCT" in k for k in self._results):
+            self._rows = [("",), ("C",)]
+            return
         for key, rows in self._results.items():
             if key in sql:
                 self._rows = list(rows)
@@ -74,6 +77,7 @@ def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
     sql, params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."ItemMst"' in q)
     assert "TOP 10" in sql and "DROP" not in sql
     assert params == ("001", "%BAK'; DROP%", "%BAK'; DROP%")
+    assert "\"RecCode\" = ''" in sql
 
 
 def test_detail_reads_ean_and_specs(fake_pyodbc):
@@ -98,8 +102,10 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
     lookup_sql, lookup_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."GrpSSpc"' in q)
     assert '"Company"' not in lookup_sql and lookup_params == (12, 13, 14, "E-SHOP")
     assert 'g."GrpType" = ?' in lookup_sql
-    desc_sql, desc_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."Descrip"' in q)
-    assert '"Language" = ?' in desc_sql and desc_params == (900, 580492, "N")
+    desc_sql, desc_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."Descrip"' in q and "DISTINCT" not in q)
+    assert '"Language" = ?' in desc_sql and desc_params == (900, 580492, "", "C", "", "C", "N")
+    grps_sql, grps_params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."ItemGrpS"' in q and "DISTINCT" not in q)
+    assert '"RecCode" IN (?, ?)' in grps_sql and grps_params == ("", "C", "001", "A1")
     assert art.weight == 0.5
 
 
@@ -134,3 +140,12 @@ def test_only_specs_of_configured_group_type(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [(1001, "Materiaal", "", 0)]
     art = OdbcErp("DSN=x", company="").get_article("A1")
     assert [(s.spec_id, s.name, s.value) for s in art.specifications] == [("1001", "Materiaal", "Niet-geweven")]
+
+
+def test_distinct_values_are_cached(fake_pyodbc):
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    erp = OdbcErp("DSN=x", company="")
+    erp.get_article("A1")
+    erp.get_article("A1")
+    distinct = [q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]
+    assert len(distinct) == 2  # ItemEan en ItemGrpS, elk maar een keer

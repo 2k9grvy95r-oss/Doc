@@ -15,6 +15,12 @@ het filter staat in ERP_SPEC_GROUP_TYPE.
 We lezen zonder record locks (READ UNCOMMITTED), anders faalt een opzoeking
 wanneer iemand in het ERP net hetzelfde record bewerkt (fout -210015).
 
+Prestaties: in dit ERP begint elke index met "RecCode", daarna "Company" en de
+sleutel. Zonder voorwaarde op RecCode leest OpenEdge de hele tabel (seconden).
+We sommen daarom alle RecCode-waarden van een tabel op (eenmaal per uur opgehaald)
+en, voor adeq Descrip, ook alle Company-waarden. In ItemMst zijn rijen met een
+niet-lege RecCode kapotte importrijen; daar filteren we op RecCode = ''.
+
 ItemGrpS.SpecVal en GrpSSpVl.SpecVal zijn meestal leeg; de echte tekst staat in
 adeq Descrip via DescId (taal N). Volgorde: tekst in odisy, anders Descrip.
 De opzoektabellen GrpSSpc en GrpSSpVl filteren we niet op Company, omdat Company
@@ -25,6 +31,7 @@ voorlopig alle specificaties van het artikel terug.
 """
 
 import re
+import time
 from contextlib import contextmanager
 
 from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary
@@ -66,6 +73,23 @@ class OdbcErp:
         self._schema = schema
         self._language = language
         self._spec_group_type = spec_group_type
+        self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
+
+    DISTINCT_TTL_SECONDS = 3600
+
+    def _distinct(self, cur, conn_key: str, table: str, column: str) -> list[str]:
+        """Alle waarden van een (index)kolom, gecachet; nodig om de index te kunnen gebruiken."""
+        cache_key = (conn_key, table, column)
+        hit = self._distinct_cache.get(cache_key)
+        if hit and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
+            return hit[1]
+        cur.execute(f'SELECT DISTINCT "{column}" FROM {self._table(table)}')
+        values = sorted({"" if r[0] is None else str(r[0]) for r in cur.fetchall()})
+        self._distinct_cache[cache_key] = (time.monotonic(), values)
+        return values
+
+    def _in(self, column: str, values: list) -> tuple[str, list]:
+        return f'"{column}" IN ({", ".join("?" for _ in values)})', list(values)
 
     def _table(self, name: str) -> str:
         return f'{self._schema}."{name}"'
@@ -142,7 +166,12 @@ class OdbcErp:
         if not self._adeq_conn_str or not ids:
             return {}
         with self._cursor(self._adeq_conn_str) as cur:
-            rows = self._by_key(cur, "Descrip", "DescId", ("DescTxt", "Language"), ids, ' AND "Language" = ?', (self._language,))
+            rc_sql, rc = self._in("RecCode", self._distinct(cur, "adeq", "Descrip", "RecCode"))
+            co_sql, co = self._in("Company", self._distinct(cur, "adeq", "Descrip", "Company"))
+            rows = self._by_key(
+                cur, "Descrip", "DescId", ("DescTxt", "Language"), ids,
+                f' AND {rc_sql} AND {co_sql} AND "Language" = ?', (*rc, *co, self._language),
+            )
         return {k: _s(v[0]) for k, v in rows.items() if _s(v[0])}
 
     def ping(self) -> None:
@@ -161,7 +190,7 @@ class OdbcErp:
             f'SELECT TOP {limit} "ItemNum", "DescTxt1", "DescTxt2", '
             f'"Group1", "Group2", "Group3", "Group4" '
             f'FROM {self._table("ItemMst")} '
-            f'WHERE "Company" = ? AND (UPPER("ItemNum") LIKE ? OR UPPER("DescTxt1") LIKE ?) '
+            f'WHERE "RecCode" = \'\' AND "Company" = ? AND (UPPER("ItemNum") LIKE ? OR UPPER("DescTxt1") LIKE ?) '
             f'ORDER BY "ItemNum"'
         )
         with self._cursor() as cur:
@@ -182,23 +211,27 @@ class OdbcErp:
             cur.execute(
                 f'SELECT "ItemNum", "DescTxt1", "DescTxt2", "Group1", "Group2", "Group3", "Group4", '
                 f'"StockUnit", "ItemWeight", "OrigCCtry" '
-                f'FROM {self._table("ItemMst")} WHERE "Company" = ? AND "ItemNum" = ?',
+                f'FROM {self._table("ItemMst")} WHERE "RecCode" = \'\' AND "Company" = ? AND "ItemNum" = ?',
                 self._company,
                 item_num,
             )
             row = cur.fetchone()
             if row is None:
                 return None
+            rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", "ItemEan", "RecCode"))
             cur.execute(
                 f'SELECT "EanDunCode" FROM {self._table("ItemEan")} '
-                f'WHERE "Company" = ? AND "ItemNum" = ?',
+                f'WHERE {rc_sql} AND "Company" = ? AND "ItemNum" = ?',
+                *rc,
                 self._company,
                 item_num,
             )
             eans = [_s(r[0]) for r in cur.fetchall() if _s(r[0])]
+            rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", "ItemGrpS", "RecCode"))
             cur.execute(
                 f'SELECT "SpcID", "SpcValId", "SpecVal" FROM {self._table("ItemGrpS")} '
-                f'WHERE "Company" = ? AND "ItemNum" = ?',
+                f'WHERE {rc_sql} AND "Company" = ? AND "ItemNum" = ?',
+                *rc,
                 self._company,
                 item_num,
             )
