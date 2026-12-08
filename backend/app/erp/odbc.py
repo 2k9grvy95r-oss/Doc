@@ -8,6 +8,13 @@ Tabellen (databank odisy, schema PUB):
 - GrpSSpVl: keuzewaarde van een specificatie (SpcValId -> SpecVal/DescId)
 - adeq Descrip: teksten per taal (DescId, Language, DescTxt), aparte databank
 
+Er zijn twee soorten specificatiegroepen (GrpStruc.GrpType): "E-SHOP" en "ACE".
+De DoC-app mag alleen de E-SHOP-specificaties lezen (afspraak met Nico, 8/12/2026);
+het filter staat in ERP_SPEC_GROUP_TYPE.
+
+We lezen zonder record locks (READ UNCOMMITTED), anders faalt een opzoeking
+wanneer iemand in het ERP net hetzelfde record bewerkt (fout -210015).
+
 ItemGrpS.SpecVal en GrpSSpVl.SpecVal zijn meestal leeg; de echte tekst staat in
 adeq Descrip via DescId (taal N). Volgorde: tekst in odisy, anders Descrip.
 De opzoektabellen GrpSSpc en GrpSSpVl filteren we niet op Company, omdat Company
@@ -47,6 +54,7 @@ class OdbcErp:
         schema: str = "PUB",
         adeq_connection_string: str = "",
         language: str = "N",
+        spec_group_type: str = "E-SHOP",
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -57,6 +65,7 @@ class OdbcErp:
         self._company = company
         self._schema = schema
         self._language = language
+        self._spec_group_type = spec_group_type
 
     def _table(self, name: str) -> str:
         return f'{self._schema}."{name}"'
@@ -68,15 +77,20 @@ class OdbcErp:
         except ImportError as exc:  # pragma: no cover - afhankelijk van de server
             raise ErpError("pyodbc of de ODBC-driver is niet geinstalleerd") from exc
         try:
-            conn = pyodbc.connect(conn_str or self._conn_str, readonly=True, autocommit=True, timeout=10)
+            conn = pyodbc.connect(conn_str or self._conn_str, readonly=True, autocommit=False, timeout=10)
         except pyodbc.Error as exc:
             raise ErpError(f"Kan geen verbinding maken met het ERP: {exc}") from exc
         try:
-            yield conn.cursor()
+            cur = conn.cursor()
+            cur.execute("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED")
+            yield cur
         except pyodbc.Error as exc:
             raise ErpError(f"Fout bij het lezen uit het ERP: {exc}") from exc
         finally:
-            conn.close()
+            try:
+                conn.rollback()
+            finally:
+                conn.close()
 
     def _by_key(self, cur, table: str, key: str, columns: tuple[str, ...], ids, extra_where: str = "", extra_params=()) -> dict[int, tuple]:
         """Rijen per gehele sleutel; bij meerdere rijen wint de eerste met een niet-lege tekst."""
@@ -96,6 +110,29 @@ class OdbcErp:
             if k is None:
                 continue
             if k not in found or (not any(_s(x) for x in found[k][:-1]) and any(_s(x) for x in row[1:-1])):
+                found[k] = tuple(row[1:])
+        return found
+
+    def _spec_definitions(self, cur, spc_ids) -> dict[int, tuple]:
+        """Naam van elke specificatie, alleen uit groepen van het ingestelde type (bv. E-SHOP)."""
+        keys = sorted({k for k in (_int(i) for i in spc_ids) if k is not None})
+        if not keys:
+            return {}
+        placeholders = ", ".join("?" for _ in keys)
+        sql = (
+            f'SELECT s."SpcID", s."SpecLabel", s."SpecName", s."DescId" '
+            f'FROM {self._table("GrpSSpc")} s, {self._table("GrpStruc")} g '
+            f'WHERE s."GrpID" = g."GrpID" AND s."SpcID" IN ({placeholders})'
+        )
+        params: list = list(keys)
+        if self._spec_group_type:
+            sql += ' AND g."GrpType" = ?'
+            params.append(self._spec_group_type)
+        cur.execute(sql, *params)
+        found: dict[int, tuple] = {}
+        for row in cur.fetchall():
+            k = _int(row[0])
+            if k is not None and (k not in found or (not _s(found[k][0]) and not _s(found[k][1]))):
                 found[k] = tuple(row[1:])
         return found
 
@@ -167,7 +204,8 @@ class OdbcErp:
             )
             spec_rows = cur.fetchall()
             # Opzoektabellen niet op Company filteren (zie bovenaan).
-            spec_defs = self._by_key(cur, "GrpSSpc", "SpcID", ("SpecLabel", "SpecName", "DescId"), [r[0] for r in spec_rows])
+            spec_defs = self._spec_definitions(cur, [r[0] for r in spec_rows])
+            spec_rows = [r for r in spec_rows if _int(r[0]) in spec_defs]
             spec_vals = self._by_key(cur, "GrpSSpVl", "SpcValId", ("SpecVal", "DescId"), [r[1] for r in spec_rows])
 
         texts = self._descriptions([d[-1] for d in spec_defs.values()] + [v[-1] for v in spec_vals.values()])

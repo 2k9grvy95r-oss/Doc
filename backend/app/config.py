@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     erp_schema: str = "PUB"
     erp_adeq_connection: str = ""
     erp_language: str = "N"
+    erp_spec_group_type: str = "E-SHOP"
 
 
 @lru_cache

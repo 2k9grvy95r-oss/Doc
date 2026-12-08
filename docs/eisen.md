@@ -88,6 +88,8 @@ Twijfelt het systeem ergens in de flow, dan gokt het niet en laat het niets wegv
 ## Gegevens uit het ERP
 
 - Productspecificatie: odisy `ItemMst` (omschrijving, vertalingen via adeq `Descrip`), `ItemEan`, specificaties via `ItemGrpS` met namen in `GrpSSpc` en waarden in `GrpSSpVl`. De waardetekst staat in adeq `Descrip` via `GrpSSpVl.DescId`, tenzij `ItemGrpS.SpecVal` ingevuld is. Let op: sommige specificatienamen klinken als een waarde (bv. spec 430 "NIET voedselgeschikt"), dus beslis altijd op de waarde.
+- Alleen E-SHOP-specificaties (Nico, 8/12/2026): `GrpSSpc.GrpID` → `GrpStruc.GrpType` = `E-SHOP`, niet `ACE`. Instelling `ERP_SPEC_GROUP_TYPE`.
+- Lezen zonder record locks (READ UNCOMMITTED), anders faalt een opzoeking als iemand in het ERP hetzelfde record bewerkt.
 - Artikelgroepen (2.3): `Group1`-`Group4` in `ItemMst`. Leverancier per artikel: `SuppItem`.
 - Extra controle naast de leveranciers-DoC: adeq `AddInfo` per leveranciersartikel (labels in `AddDef`): status, VVO-opmerking, "Geschikt voor", ja/nee per verordening, migratielimieten, vervaldatums.
 

@@ -41,6 +41,9 @@ def fake_pyodbc(monkeypatch):
         def cursor(self):
             return FakeCursor(results, log)
 
+        def rollback(self):
+            log.append(("ROLLBACK", ()))
+
         def close(self):
             pass
 
@@ -55,9 +58,11 @@ def fake_pyodbc(monkeypatch):
     return types.SimpleNamespace(log=log, results=results, kwargs=connect_kwargs)
 
 
-def test_connects_read_only(fake_pyodbc):
+def test_connects_read_only_without_locks(fake_pyodbc):
     OdbcErp("DSN=x", company="001").ping()
     assert fake_pyodbc.kwargs["readonly"] is True
+    assert fake_pyodbc.log[0][0] == "SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED"
+    assert fake_pyodbc.log[-1][0] == "ROLLBACK"
 
 
 def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
@@ -66,7 +71,7 @@ def test_search_filters_on_company_and_uses_parameters(fake_pyodbc):
     hits = erp.search_articles("bak'; DROP", limit=10)
     assert hits[0].item_num == "A1"
     assert hits[0].description2 == ""
-    sql, params = fake_pyodbc.log[-1]
+    sql, params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."ItemMst"' in q)
     assert "TOP 10" in sql and "DROP" not in sql
     assert params == ("001", "%BAK'; DROP%", "%BAK'; DROP%")
 
@@ -75,7 +80,7 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "VERP", "", "", "", "ST", 0.5, "BE")]
     fake_pyodbc.results['FROM PUB."ItemEan"'] = [("5400000000017",), ("",)]
     fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(12, 340, ""), (13, None, "70 g/m2"), (14, 341, "")]
-    fake_pyodbc.results['FROM PUB."GrpSSpc"'] = [
+    fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [
         (12, "", "Voedselgeschiktheid", 0),
         (13, "Dikte", "", 0),
         (14, "", "", 900),
@@ -91,7 +96,8 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
         ("14", "Kleur", "Blauw"),
     ]
     lookup_sql, lookup_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."GrpSSpc"' in q)
-    assert '"Company"' not in lookup_sql and lookup_params == (12, 13, 14)
+    assert '"Company"' not in lookup_sql and lookup_params == (12, 13, 14, "E-SHOP")
+    assert 'g."GrpType" = ?' in lookup_sql
     desc_sql, desc_params = next((q, p) for q, p in fake_pyodbc.log if 'PUB."Descrip"' in q)
     assert '"Language" = ?' in desc_sql and desc_params == (900, 580492, "N")
     assert art.weight == 0.5
@@ -100,6 +106,7 @@ def test_detail_reads_ean_and_specs(fake_pyodbc):
 def test_without_adeq_values_stay_empty(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
     fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(12, 340, "")]
+    fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [(12, "Voedselgeschiktheid", "", 0)]
     fake_pyodbc.results['FROM PUB."GrpSSpVl"'] = [(340, "", 580492)]
     art = OdbcErp("DSN=x", company="001").get_article("A1")
     assert art.specifications[0].value == ""
@@ -118,3 +125,12 @@ def test_connection_error_becomes_erp_error(fake_pyodbc):
 def test_rejects_bad_schema():
     with pytest.raises(ValueError):
         OdbcErp("DSN=x", company="001", schema='PUB"; --')
+
+
+def test_only_specs_of_configured_group_type(fake_pyodbc):
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "")]
+    fake_pyodbc.results['FROM PUB."ItemGrpS"'] = [(430, None, "x"), (1001, None, "Niet-geweven")]
+    # De database geeft voor het E-SHOP-filter enkel spec 1001 terug.
+    fake_pyodbc.results['FROM PUB."GrpSSpc" s'] = [(1001, "Materiaal", "", 0)]
+    art = OdbcErp("DSN=x", company="").get_article("A1")
+    assert [(s.spec_id, s.name, s.value) for s in art.specifications] == [("1001", "Materiaal", "Niet-geweven")]

@@ -24,6 +24,7 @@ def get_erp() -> ErpSource:
             schema=settings.erp_schema,
             adeq_connection_string=settings.erp_adeq_connection,
             language=settings.erp_language,
+            spec_group_type=settings.erp_spec_group_type,
         )
     return DemoErp()
 
