@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     erp_odbc_connection: str = ""
     erp_company: str = ""
     erp_schema: str = "PUB"
+    erp_adeq_connection: str = ""
+    erp_language: str = "N"
 
 
 @lru_cache

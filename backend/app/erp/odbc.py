@@ -4,10 +4,12 @@ Tabellen (databank odisy, schema PUB):
 - ItemMst: artikel (ItemNum, DescTxt1, DescTxt2, Group1-4, StockUnit, ItemWeight, OrigCCtry)
 - ItemEan: EAN/DUN-codes (ItemNum, EanDunCode)
 - ItemGrpS: specificaties per artikel (ItemNum, SpcID, SpcValId, SpecVal)
-- GrpSSpc: naam van een specificatie (SpcID -> SpecLabel/SpecName)
-- GrpSSpVl: keuzewaarde van een specificatie (SpcValId -> SpecVal)
+- GrpSSpc: naam van een specificatie (SpcID -> SpecLabel/SpecName/DescId)
+- GrpSSpVl: keuzewaarde van een specificatie (SpcValId -> SpecVal/DescId)
+- adeq Descrip: teksten per taal (DescId, Language, DescTxt), aparte databank
 
-ItemGrpS.SpecVal is meestal leeg; de echte waarde zit in GrpSSpVl via SpcValId.
+ItemGrpS.SpecVal en GrpSSpVl.SpecVal zijn meestal leeg; de echte tekst staat in
+adeq Descrip via DescId (taal N). Volgorde: tekst in odisy, anders Descrip.
 De opzoektabellen GrpSSpc en GrpSSpVl filteren we niet op Company, omdat Company
 niet in elke tabel dezelfde waarde heeft (bv. leeg in ItemMst, "ACE" elders).
 
@@ -38,26 +40,35 @@ def _int(value) -> int | None:
 class OdbcErp:
     name = "odbc"
 
-    def __init__(self, connection_string: str, company: str, schema: str = "PUB") -> None:
+    def __init__(
+        self,
+        connection_string: str,
+        company: str,
+        schema: str = "PUB",
+        adeq_connection_string: str = "",
+        language: str = "N",
+    ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
         if not _IDENT.match(schema):
             raise ValueError(f"Ongeldige schemanaam: {schema!r}")
         self._conn_str = connection_string
+        self._adeq_conn_str = adeq_connection_string
         self._company = company
         self._schema = schema
+        self._language = language
 
     def _table(self, name: str) -> str:
         return f'{self._schema}."{name}"'
 
     @contextmanager
-    def _cursor(self):
+    def _cursor(self, conn_str: str | None = None):
         try:
             import pyodbc
         except ImportError as exc:  # pragma: no cover - afhankelijk van de server
             raise ErpError("pyodbc of de ODBC-driver is niet geinstalleerd") from exc
         try:
-            conn = pyodbc.connect(self._conn_str, readonly=True, autocommit=True, timeout=10)
+            conn = pyodbc.connect(conn_str or self._conn_str, readonly=True, autocommit=True, timeout=10)
         except pyodbc.Error as exc:
             raise ErpError(f"Kan geen verbinding maken met het ERP: {exc}") from exc
         try:
@@ -67,28 +78,44 @@ class OdbcErp:
         finally:
             conn.close()
 
-    def _lookup(self, cur, table: str, key: str, columns: tuple[str, ...], ids) -> dict[int, str]:
-        """Zoek tekst op voor gehele sleutels; per sleutel wint de eerste niet-lege kolom."""
+    def _by_key(self, cur, table: str, key: str, columns: tuple[str, ...], ids, extra_where: str = "", extra_params=()) -> dict[int, tuple]:
+        """Rijen per gehele sleutel; bij meerdere rijen wint de eerste met een niet-lege tekst."""
         keys = sorted({k for k in (_int(i) for i in ids) if k is not None})
         if not keys:
             return {}
         placeholders = ", ".join("?" for _ in keys)
+        cols = ", ".join(f'"{c}"' for c in columns)
         cur.execute(
-            f'SELECT "{key}", {", ".join(f'"{c}"' for c in columns)} FROM {self._table(table)} WHERE "{key}" IN ({placeholders})',
+            f'SELECT "{key}", {cols} FROM {self._table(table)} WHERE "{key}" IN ({placeholders}){extra_where}',
             *keys,
+            *extra_params,
         )
-        found: dict[int, str] = {}
+        found: dict[int, tuple] = {}
         for row in cur.fetchall():
             k = _int(row[0])
-            v = next((_s(x) for x in row[1:] if _s(x)), "")
-            if k is not None and v and k not in found:
-                found[k] = v
+            if k is None:
+                continue
+            if k not in found or (not any(_s(x) for x in found[k][:-1]) and any(_s(x) for x in row[1:-1])):
+                found[k] = tuple(row[1:])
         return found
+
+    def _descriptions(self, desc_ids) -> dict[int, str]:
+        """Teksten uit adeq Descrip in de ingestelde taal (leeg als adeq niet ingesteld is)."""
+        ids = [i for i in desc_ids if _int(i)]
+        if not self._adeq_conn_str or not ids:
+            return {}
+        with self._cursor(self._adeq_conn_str) as cur:
+            rows = self._by_key(cur, "Descrip", "DescId", ("DescTxt", "Language"), ids, ' AND "Language" = ?', (self._language,))
+        return {k: _s(v[0]) for k, v in rows.items() if _s(v[0])}
 
     def ping(self) -> None:
         with self._cursor() as cur:
             cur.execute(f'SELECT TOP 1 "ItemNum" FROM {self._table("ItemMst")}')
             cur.fetchall()
+        if self._adeq_conn_str:
+            with self._cursor(self._adeq_conn_str) as cur:
+                cur.execute(f'SELECT TOP 1 "DescId" FROM {self._table("Descrip")}')
+                cur.fetchall()
 
     def search_articles(self, query: str, limit: int = 50) -> list[ArticleSummary]:
         limit = max(1, min(int(limit), 200))
@@ -139,16 +166,24 @@ class OdbcErp:
                 item_num,
             )
             spec_rows = cur.fetchall()
-            names = self._lookup(cur, "GrpSSpc", "SpcID", ("SpecLabel", "SpecName"), [r[0] for r in spec_rows])
-            values = self._lookup(cur, "GrpSSpVl", "SpcValId", ("SpecVal",), [r[1] for r in spec_rows])
-            specs = [
-                ArticleSpec(
-                    spec_id=_s(r[0]),
-                    name=names.get(_int(r[0]), ""),
-                    value=values.get(_int(r[1])) or _s(r[2]),
-                )
-                for r in spec_rows
-            ]
+            # Opzoektabellen niet op Company filteren (zie bovenaan).
+            spec_defs = self._by_key(cur, "GrpSSpc", "SpcID", ("SpecLabel", "SpecName", "DescId"), [r[0] for r in spec_rows])
+            spec_vals = self._by_key(cur, "GrpSSpVl", "SpcValId", ("SpecVal", "DescId"), [r[1] for r in spec_rows])
+
+        texts = self._descriptions([d[-1] for d in spec_defs.values()] + [v[-1] for v in spec_vals.values()])
+
+        def name_of(spc_id) -> str:
+            d = spec_defs.get(_int(spc_id))
+            if not d:
+                return ""
+            return _s(d[0]) or _s(d[1]) or texts.get(_int(d[2]), "")
+
+        def value_of(r) -> str:
+            v = spec_vals.get(_int(r[1]))
+            from_values = (_s(v[0]) or texts.get(_int(v[1]), "")) if v else ""
+            return from_values or _s(r[2])
+
+        specs = [ArticleSpec(spec_id=_s(r[0]), name=name_of(r[0]), value=value_of(r)) for r in spec_rows]
         return ArticleDetail(
             item_num=_s(row[0]),
             description=_s(row[1]),

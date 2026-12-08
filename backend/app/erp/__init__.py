@@ -22,6 +22,8 @@ def get_erp() -> ErpSource:
             connection_string=settings.erp_odbc_connection,
             company=settings.erp_company,
             schema=settings.erp_schema,
+            adeq_connection_string=settings.erp_adeq_connection,
+            language=settings.erp_language,
         )
     return DemoErp()
 

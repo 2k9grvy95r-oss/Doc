@@ -22,7 +22,7 @@ CREATE DATABASE docapp OWNER docapp;
 ## 3. ODBC-verbinding naar het ERP
 
 1. Open **ODBC-gegevensbronnen (64-bits)** en maak een **systeem-DSN** aan met de Progress OpenEdge-driver, bijvoorbeeld `odisy`.
-2. Gebruik een Progress-gebruiker die alleen **SELECT**-rechten heeft op de tabellen `ItemMst`, `ItemEan` en `ItemGrpS` (schema `PUB`).
+2. Gebruik een Progress-gebruiker die alleen **SELECT**-rechten heeft (schema `PUB`): in odisy `ItemMst`, `ItemEan`, `ItemGrpS`, `GrpSSpc`, `GrpSSpVl`; in adeq `Descrip`.
 3. Test de verbinding in het ODBC-venster.
 
 Krijg je later de fout *"Column ... has value exceeding its max length or precision"*, dan moet de SQL-breedte van die kolom in Progress vergroot worden (met `dbtool`, optie "SQL Width Scan"). Dat is een bekende eigenschap van Progress en geen fout in de app.
