@@ -8,6 +8,17 @@ Bron: featuredocument van Qastan voor ACE Packaging (FITdoc, 28 oktober 2026), a
 - De regelgevingsmodule is de kwaliteitscontrole ernaast: ze toetst de leveranciers-DoC aan de regelgeving.
 - Genereren kan zodra elke eis minstens voorwaardelijk voldaan is. Voorwaardelijke punten verschijnen als waarschuwing.
 
+## 0. Vragen bij twijfel (basisregel, Nico 8/12/2026)
+
+Twijfelt het systeem ergens in de flow, dan gokt het niet en laat het niets wegvallen: het stelt een vraag die de gebruiker ter plekke oplost.
+
+- De vraag staat waar de twijfel zit, met de passage gemarkeerd en wat het systeem denkt (met zekerheid).
+- Voorgestelde antwoorden plus vrij antwoord; het antwoord wordt meteen toegepast en gelogd (wie, wanneer).
+- Een antwoord kan als regel bewaard worden (bv. per leverancier), zodat de vraag niet terugkomt.
+- Lijst van open vragen per dossier en algemeen.
+- Een open vraag over een eis telt als niet beoordeeld: genereren wacht tot ze beantwoord is.
+- Toepassingen: regelgeving uitlezen, leveranciers-DoC analyseren, tegenstrijdigheid met het ERP, artikels koppelen, DoC samenstellen.
+
 ## 1. Gegenereerde documenten (eigen DoC's)
 
 | Nr | Eis | Fase |
