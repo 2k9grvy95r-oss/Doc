@@ -9,10 +9,11 @@ from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..models import SupplierDoc, User
 from ..schemas import ArticleDetail, ArticleSummary
+from ..features import require_feature
 from ..security import get_current_user
 from .templates import current_template, download_response
 
-router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_feature("artikels", "dossiers"))])
 
 
 def _erp_unavailable(exc: ErpError) -> HTTPException:

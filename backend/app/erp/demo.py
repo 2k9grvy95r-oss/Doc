@@ -74,6 +74,15 @@ class DemoErp:
         ]
         return [ArticleSummary(**a.model_dump(include=set(ArticleSummary.model_fields))) for a in hits[:limit]]
 
+    def article_index(self) -> list[tuple[str, str]]:
+        return [(a.item_num, a.groups[0]) for a in _ARTICLES]
+
+    def group_names(self) -> dict[str, str]:
+        return {"VERP": "Verpakking"}
+
+    def describe_items(self, item_nums: list[str]) -> dict[str, str]:
+        return {a.item_num: a.description for a in _ARTICLES if a.item_num in item_nums}
+
     def get_article(self, item_num: str) -> ArticleDetail | None:
         return next((a for a in _ARTICLES if a.item_num == item_num), None)
 

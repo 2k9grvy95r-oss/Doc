@@ -10,7 +10,7 @@ over het interne netwerk.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import logging
 
@@ -32,6 +32,7 @@ class AdUser:
     name: str
     email: str
     is_admin: bool
+    groups: list[str] = field(default_factory=list)
 
 
 def enabled(settings: Settings) -> bool:
@@ -103,7 +104,12 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
             log.warning("AD-gebruiker %s is geen lid van %s", username, settings.ad_group)
             return None
         is_admin = bool(settings.ad_admin_group) and member_of(settings.ad_admin_group)
+        # Alle groepen (ook geneste), voor de functies per AD-groep.
+        conn.search(base, f"(&(objectClass=group)(member:{IN_CHAIN}:={escape_filter_chars(user_dn)}))",
+                    attributes=["cn"])
+        groups = sorted({str(e.cn.value) for e in conn.entries if e.cn.value})
         return AdUser(
+            groups=groups,
             username=username.lower(),
             name=attr("displayName") or username,
             email=(attr("mail") or attr("userPrincipalName") or f"{username}@{settings.ad_domain}").lower(),

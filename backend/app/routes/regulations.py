@@ -10,11 +10,12 @@ from ..ai import AiError, RequirementList, manual_regulation_prompt, parse_manua
 from ..analysis import apply_requirements, extract_regulation, regulation_state
 from ..db import get_db, get_session_factory
 from ..models import Regulation, Requirement, User
+from ..features import require_feature
 from ..security import get_current_user
 from .common import get_ai_factory, read_upload
 from .templates import download_response
 
-router = APIRouter(prefix="/api", tags=["regulations"], dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/api", tags=["regulations"], dependencies=[Depends(require_feature("regelgeving"))])
 
 
 class RequirementOut(BaseModel):

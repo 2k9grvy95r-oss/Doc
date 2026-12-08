@@ -21,7 +21,21 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     auth_source: Mapped[str] = mapped_column(String(10), default="local")  # local of ad
     username: Mapped[str] = mapped_column(String(255), default="", index=True)  # Windows-gebruikersnaam (AD)
+    ad_groups: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst, bijgewerkt bij elke AD-aanmelding
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class FeatureGrant(Base):
+    """Een functie (app) aan of uit voor een AD-groep ("*" = alle gebruikers) of voor één gebruiker."""
+
+    __tablename__ = "feature_grants"
+    __table_args__ = (UniqueConstraint("subject_type", "subject", "feature"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subject_type: Mapped[str] = mapped_column(String(10))  # group of user
+    subject: Mapped[str] = mapped_column(String(255))  # groepsnaam, of gebruikers-id
+    feature: Mapped[str] = mapped_column(String(50))
+    enabled: Mapped[bool] = mapped_column(Boolean)
 
 
 class TemplateSet(Base):

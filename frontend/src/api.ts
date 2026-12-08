@@ -339,3 +339,41 @@ export const updateUser = (id: number, data: { is_admin?: boolean; is_active?: b
   request<User>(`/api/users/${id}`, json('PATCH', data))
 export const createUser = (email: string, name: string, password: string) =>
   request<User>('/api/users', json('POST', { email, name, password }))
+
+// ---- Functies en dashboard ----
+export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen'
+export type Features = Record<FeatureKey, boolean>
+export const myFeatures = () => request<Features>('/api/features/me')
+export type FeatureMatrix = {
+  features: { key: FeatureKey; name: string; tile?: boolean }[]
+  groups: { group: string; label: string; values: Features }[]
+  known_groups: string[]
+  users: {
+    id: number
+    name: string
+    is_admin: boolean
+    active: boolean
+    groups: string[]
+    own: Partial<Features>
+    inherited: Features
+  }[]
+}
+export const featureMatrix = () => request<FeatureMatrix>('/api/features/matrix')
+export const setGroupFeature = (group: string, feature: FeatureKey, enabled: boolean) =>
+  request<{ ok: boolean }>('/api/features/group', json('PUT', { group, feature, enabled }))
+export const removeFeatureGroup = (group: string) =>
+  request<{ ok: boolean }>(`/api/features/group/${encodeURIComponent(group)}`, { method: 'DELETE' })
+export const setUserFeature = (user_id: number, feature: FeatureKey, enabled: boolean | null) =>
+  request<{ ok: boolean }>('/api/features/user', json('PUT', { user_id, feature, enabled }))
+
+export type GroupCount = { code: string; name: string; total: number; without: number }
+export type DashboardTiles = {
+  zonder_doc?: { total: number; without: number; groups: GroupCount[]; loaded_at: string } | { error: string }
+  vragen?: { open: number; dossiers: number }
+  regelgeving?: { in_overgang: number; namen: string[] }
+}
+export const getDashboard = (refresh = false) => request<DashboardTiles>(`/api/dashboard?refresh=${refresh}`)
+export const itemsWithoutDoc = (group: string) =>
+  request<{ group: string; name: string; total: number; items: { item_num: string; description: string }[] }>(
+    `/api/dashboard/zonder-doc?group=${encodeURIComponent(group)}&limit=5000`,
+  )

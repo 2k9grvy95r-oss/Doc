@@ -13,11 +13,12 @@ from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..models import Dossier, DossierItem, Question, Requirement, SupplierDoc, SupplierFile, TemplateSet, User
 from ..schemas import SupplierSummary
+from ..features import require_feature
 from ..security import get_current_user
 from .common import get_ai_factory, read_upload
 from .templates import download_response
 
-router = APIRouter(prefix="/api", tags=["dossiers"], dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/api", tags=["dossiers"], dependencies=[Depends(require_feature("dossiers"))])
 
 
 class DossierCreate(BaseModel):

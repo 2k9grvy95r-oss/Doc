@@ -100,6 +100,7 @@ class OdbcErp:
     _WARM_KEYS = [("odisy", "ItemEan", "RecCode"), ("odisy", "ItemGrpS", "RecCode"), ("odisy", "ItemUnit", "RecCode"),
                   ("odisy", "Supplier", "RecCode"), ("odisy", "Supplier", "Company"),
                   ("odisy", "SuppItem", "RecCode"), ("odisy", "SuppItem", "Company"),
+                  ("odisy", "GrpMst", "RecCode"), ("odisy", "GrpMst", "Company"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
 
     def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
@@ -329,6 +330,49 @@ class OdbcErp:
                 item.groups = [_s(g) for g in row[2:6]]
             out.append(item)
         return out
+
+    def article_index(self) -> list[tuple[str, str]]:
+        """Alle artikels met hun artikelgroep (Group1), voor het dashboard."""
+        with self._cursor() as cur:
+            cur.execute(
+                f'SELECT "ItemNum", "Group1" FROM {self._table("ItemMst")} WHERE "RecCode" = \'\' AND "Company" = ?',
+                self._company,
+            )
+            return [(_s(num), _s(group)) for num, group in cur.fetchall() if _s(num)]
+
+    def group_names(self) -> dict[str, str]:
+        """Naam per artikelgroep (GrpMst, enkel het eerste niveau)."""
+        with self._cursor() as cur:
+            rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", "GrpMst", "RecCode"))
+            co_sql, co = self._in("Company", self._distinct(cur, "odisy", "GrpMst", "Company"))
+            cur.execute(
+                f'SELECT "Group1", "Group2", "Group3", "Group4", "Groupdesc", "DescId" FROM {self._table("GrpMst")} '
+                f"WHERE {rc_sql} AND {co_sql}",
+                *rc, *co,
+            )
+            rows = [r for r in cur.fetchall() if _s(r[0]) and not any(_s(x) for x in r[1:4])]
+        texts = self._descriptions([r[5] for r in rows])
+        names: dict[str, str] = {}
+        for r in rows:
+            name = texts.get(_int(r[5]), {}).get(self._language) or _s(r[4])
+            if name and not names.get(_s(r[0])):
+                names[_s(r[0])] = name
+        return names
+
+    def describe_items(self, item_nums: list[str]) -> dict[str, str]:
+        nums = sorted(set(item_nums))
+        rows: list = []
+        with self._cursor() as cur:
+            for start in range(0, len(nums), 200):
+                in_sql, in_params = self._in("ItemNum", nums[start:start + 200])
+                cur.execute(
+                    f'SELECT "ItemNum", "DescTxt1", "DescId1" FROM {self._table("ItemMst")} '
+                    f'WHERE "RecCode" = \'\' AND "Company" = ? AND {in_sql}',
+                    self._company, *in_params,
+                )
+                rows += cur.fetchall()
+        texts = self._descriptions([r[2] for r in rows])
+        return {_s(r[0]): _s(r[1]) or texts.get(_int(r[2]), {}).get(self._language, "") for r in rows}
 
     def search_articles(self, query: str, limit: int = 50) -> list[ArticleSummary]:
         """Artikels waarvan de code met de zoekterm begint eerst, daarna de rest."""

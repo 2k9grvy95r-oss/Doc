@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
@@ -61,6 +62,7 @@ def login(
         user.name, user.email = found.name, found.email
         if settings.ad_admin_group:
             user.is_admin = found.is_admin
+    user.ad_groups = json.dumps(found.groups)
     if not user.is_active:
         raise wrong
     db.commit()

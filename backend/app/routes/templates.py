@@ -15,9 +15,10 @@ from ..template_design import FIELD_GROUPS, FIELDS, Design, DesignInvalid, build
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..models import DocTemplate, TemplateSet, User
+from ..features import require_feature
 from ..security import get_current_user
 
-router = APIRouter(prefix="/api/templates", tags=["templates"], dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/api/templates", tags=["templates"], dependencies=[Depends(require_feature("sjablonen", "dossiers"))])
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MAX_BYTES = 15 * 1024 * 1024
@@ -131,7 +132,7 @@ def field_catalog():
     return FIELD_GROUPS
 
 
-@router.post("", response_model=TemplateSetOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=TemplateSetOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_feature("sjablonen"))])
 def create_template(body: TemplateSetCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Nieuw sjabloon: een kopie van een bestaand sjabloon, of anders het ACE-ontwerp."""
     s = TemplateSet(name=body.name.strip(), is_default=db.scalar(select(TemplateSet.id).limit(1)) is None)
@@ -150,7 +151,7 @@ def create_template(body: TemplateSetCreate, db: Session = Depends(get_db), user
     return _set_out(db, s)
 
 
-@router.patch("/{set_id}", response_model=TemplateSetOut)
+@router.patch("/{set_id}", response_model=TemplateSetOut, dependencies=[Depends(require_feature("sjablonen"))])
 def update_template(set_id: int, body: TemplateSetUpdate, db: Session = Depends(get_db),
                     user: User = Depends(get_current_user)):
     s = _get_set(db, set_id)
@@ -165,7 +166,7 @@ def update_template(set_id: int, body: TemplateSetUpdate, db: Session = Depends(
     return _set_out(db, s)
 
 
-@router.delete("/{set_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{set_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_feature("sjablonen"))])
 def delete_template(set_id: int, db: Session = Depends(get_db)):
     s = _get_set(db, set_id)
     if s.is_default:
@@ -174,7 +175,7 @@ def delete_template(set_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
-@router.post("/{set_id}/files", response_model=TemplateSetOut, status_code=status.HTTP_201_CREATED)
+@router.post("/{set_id}/files", response_model=TemplateSetOut, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_feature("sjablonen"))])
 async def upload_template(
     set_id: int,
     language: str = Form(...),
@@ -215,7 +216,7 @@ def get_design(set_id: int, db: Session = Depends(get_db)):
     return parse_design(_get_set(db, set_id).design)
 
 
-@router.put("/{set_id}/design", response_model=Design)
+@router.put("/{set_id}/design", response_model=Design, dependencies=[Depends(require_feature("sjablonen"))])
 def save_design(set_id: int, design: Design, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     s = _get_set(db, set_id)
     raw = design.model_dump_json()
@@ -246,7 +247,7 @@ def design_docx(set_id: int, lang: str = Query("nl", pattern="^(nl|fr|en)$"), db
     return download_response(_build(parse_design(s.design), lang), f"{s.name} - {lang.upper()}.docx")
 
 
-@router.post("/{set_id}/publish", response_model=TemplateSetOut)
+@router.post("/{set_id}/publish", response_model=TemplateSetOut, dependencies=[Depends(require_feature("sjablonen"))])
 def publish_design(set_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Het opgeslagen ontwerp in gebruik nemen: per taal een nieuw Word-sjabloon."""
     s = _get_set(db, set_id)

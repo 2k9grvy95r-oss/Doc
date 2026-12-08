@@ -3,7 +3,8 @@ import * as api from './api'
 import Dossiers from './pages/Dossiers'
 import Regulations from './pages/Regulations'
 import Templates from './pages/Templates'
-import Users from './pages/Users'
+import Admin from './pages/Admin'
+import Dashboard from './pages/Dashboard'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -156,10 +157,34 @@ function Articles() {
   )
 }
 
+export type Page = 'dashboard' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
+const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
+  { key: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
+  { key: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
+  { key: 'regulations', label: 'Regelgeving', feature: ['regelgeving'] },
+  { key: 'articles', label: 'Artikels', feature: ['artikels'] },
+  { key: 'templates', label: 'Sjablonen', feature: ['sjablonen'] },
+  { key: 'admin', label: 'Beheer' },
+]
+
 export default function App() {
   const [user, setUser] = useState<api.User | null>(null)
   const [checking, setChecking] = useState(!!api.getToken())
-  const [page, setPage] = useState<'dossiers' | 'regulations' | 'articles' | 'templates' | 'users'>('dossiers')
+  const [page, setPage] = useState<Page>('dashboard')
+  const [features, setFeatures] = useState<api.Features | null>(null)
+
+  useEffect(() => {
+    if (!user) return
+    api.myFeatures().then(
+      (f) => {
+        setFeatures(f)
+        // Begin op de eerste pagina die voor deze gebruiker aan staat.
+        const first = PAGES.find((p) => (p.feature ? p.feature.some((k) => f[k]) : user.is_admin))
+        setPage((current) => (PAGES.find((p) => p.key === current && (p.feature ? p.feature.some((k) => f[k]) : user.is_admin)) ? current : first?.key ?? 'dashboard'))
+      },
+      () => setFeatures(null),
+    )
+  }, [user])
 
   useEffect(() => {
     if (!api.getToken()) return
@@ -172,6 +197,7 @@ export default function App() {
 
   if (checking) return null
   if (!user) return <Login onLogin={setUser} />
+  const visible = PAGES.filter((p) => (p.feature ? p.feature.some((k) => features?.[k]) : user.is_admin))
 
   return (
     <>
@@ -191,30 +217,21 @@ export default function App() {
         </span>
       </header>
       <nav>
-        <button className={page === 'dossiers' ? 'active' : ''} onClick={() => setPage('dossiers')}>
-          Dossiers
-        </button>
-        <button className={page === 'regulations' ? 'active' : ''} onClick={() => setPage('regulations')}>
-          Regelgeving
-        </button>
-        <button className={page === 'articles' ? 'active' : ''} onClick={() => setPage('articles')}>
-          Artikels
-        </button>
-        <button className={page === 'templates' ? 'active' : ''} onClick={() => setPage('templates')}>
-          Sjablonen
-        </button>
-        {user.is_admin && (
-          <button className={page === 'users' ? 'active' : ''} onClick={() => setPage('users')}>
-            Gebruikers
+        {visible.map((p) => (
+          <button key={p.key} className={page === p.key ? 'active' : ''} onClick={() => setPage(p.key)}>
+            {p.label}
           </button>
-        )}
+        ))}
       </nav>
       <main>
-        {page === 'dossiers' && <Dossiers />}
-        {page === 'regulations' && <Regulations />}
-        {page === 'articles' && <Articles />}
-        {page === 'templates' && <Templates />}
-        {page === 'users' && user.is_admin && <Users me={user} />}
+        {!features && <p className="muted">Laden…</p>}
+        {page === 'dashboard' && features?.dashboard && <Dashboard features={features} onOpen={setPage} />}
+        {page === 'dossiers' && features?.dossiers && <Dossiers />}
+        {page === 'regulations' && features?.regelgeving && <Regulations />}
+        {page === 'articles' && features?.artikels && <Articles />}
+        {page === 'templates' && features?.sjablonen && <Templates />}
+        {page === 'admin' && user.is_admin && <Admin me={user} />}
+        {features && visible.length === 0 && <p className="muted">Er staat nog geen enkele functie aan voor jou. Vraag het aan de beheerder.</p>}
       </main>
     </>
   )
