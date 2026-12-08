@@ -12,7 +12,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import logging
+
 from .config import Settings
+
+log = logging.getLogger("docapp.ad")
 
 # Zoekt ook in geneste groepen (LDAP_MATCHING_RULE_IN_CHAIN).
 IN_CHAIN = "1.2.840.113556.1.4.1941"
@@ -63,7 +67,8 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
         conn = ldap3.Connection(server, user=bind_name, password=password, authentication=ldap3.SIMPLE,
                                 receive_timeout=10, raise_exceptions=True)
         conn.bind()
-    except LDAPBindError:
+    except LDAPBindError as exc:
+        log.warning("AD-aanmelding geweigerd voor %s: %s", bind_name, exc)
         return None
     except LDAPException as exc:
         raise AdError(f"Active Directory niet bereikbaar: {exc}") from exc
@@ -72,6 +77,7 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
         conn.search(base, f"(&(objectClass=user)(sAMAccountName={escape_filter_chars(sam)}))",
                     attributes=["sAMAccountName", "displayName", "mail", "userPrincipalName"])
         if not conn.entries:
+            log.warning("AD-gebruiker %s niet gevonden onder %s", sam, base)
             return None
         entry = conn.entries[0]
         user_dn = entry.entry_dn
@@ -94,6 +100,7 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
 
         username = attr("sAMAccountName") or sam
         if settings.ad_group and not member_of(settings.ad_group):
+            log.warning("AD-gebruiker %s is geen lid van %s", username, settings.ad_group)
             return None
         is_admin = bool(settings.ad_admin_group) and member_of(settings.ad_admin_group)
         return AdUser(

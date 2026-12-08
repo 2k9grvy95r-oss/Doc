@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from .erp import get_erp
 from .routes import articles, auth, dossiers, health, regulations, templates, users
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("docapp")
 
 
