@@ -80,6 +80,18 @@ Collega's melden zich daarna aan met hun Windows-gebruikersnaam en -wachtwoord e
 aanmelding vanzelf in de lijst onder Gebruikers. Wie uit de groep gaat, kan niet meer binnen.
 De beheerder met e-mail en wachtwoord blijft werken, ook als AD onbereikbaar is.
 
+## 4d. Documentenarchief
+
+Zet in `backend\.env` de map waar de archiefbestanden komen, bv. op een aparte schijf:
+
+```
+ARCHIVE_DIR=D:\Archief
+```
+
+De service-account (dmcorne\it) moet in die map kunnen schrijven. Neem deze map mee in de
+back-up, samen met de PostgreSQL-databank: de bestanden staan in de map, de gegevens
+(soort, koppelingen, versies, logboek) in de databank.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell

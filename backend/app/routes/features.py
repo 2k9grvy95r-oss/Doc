@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..features import ALL_USERS, FEATURES, KEYS, effective, from_groups, grants, group_value, user_groups, user_override
+from ..features import ALL_USERS, DEPARTMENT_FEATURES, FEATURES, KEYS, effective, from_groups, grants, group_value, user_groups, user_override
 from ..models import FeatureGrant, User
 from ..security import get_current_user, require_admin
 
@@ -44,6 +44,7 @@ def matrix(db: Session = Depends(get_db)):
     known = sorted({g for u in users for g in user_groups(u)} - set(names), key=str.lower)
     return {
         "features": FEATURES,
+        "departments": DEPARTMENT_FEATURES,
         "groups": [
             {"group": g, "label": "Alle gebruikers" if g == ALL_USERS else g,
              "values": {k: bool(group_value(rows, g, k)) for k in KEYS}}

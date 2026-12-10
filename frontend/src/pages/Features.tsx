@@ -2,8 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
 import { errorText } from './util'
 
-function Toggle({ on, onChange, title }: { on: boolean; onChange: () => void; title?: string }) {
-  return <button className={`toggle ${on ? 'on' : ''}`} onClick={onChange} title={title} aria-pressed={on} />
+function Toggle({ on, onChange, title, disabled }: { on: boolean; onChange: () => void; title?: string; disabled?: boolean }) {
+  return <input type="checkbox" className="tick" checked={on} onChange={onChange} title={title} disabled={disabled} />
 }
 
 export default function Features() {
@@ -35,14 +35,15 @@ export default function Features() {
   }
 
   if (!m) return <section className="card">{error ? <p className="error">{error}</p> : 'Laden…'}</section>
+  const cols = [...m.features, ...m.departments]
 
   return (
     <section className="card stack wide">
       <h2>Functies</h2>
       <p className="muted">
-        Een functie staat aan voor een AD-groep. Per gebruiker kan je dat overschrijven. Wat uit staat, verdwijnt uit het menu en
-        van het dashboard. Beheerders zien altijd alles. Om een functie voor één groep te houden: zet ze uit bij "Alle gebruikers"
-        en aan bij die groep.
+        Vink per AD-groep of per gebruiker aan welke functies en afdelingen iemand krijgt. Een vinkje bij een gebruiker gaat voor
+        op zijn groep ("eigen"). Wie bij een afdeling hoort, ziet haar dashboard en haar documenten in het archief; documenten
+        zonder afdeling ziet iedereen met het archief. Beheerders zien altijd alles.
       </p>
       {error && <p className="error">{error}</p>}
       <div className="scroll-x">
@@ -50,21 +51,33 @@ export default function Features() {
           <thead>
             <tr>
               <th />
-              {m.features.map((f) => (
-                <th key={f.key}>{f.name}</th>
+              <th colSpan={m.features.length} className="colgroup">
+                Functies
+              </th>
+              <th colSpan={m.departments.length} className="colgroup dept">
+                Afdelingen
+              </th>
+              <th />
+            </tr>
+            <tr>
+              <th />
+              {cols.map((f, i) => (
+                <th key={f.key} className={`vert ${i === m.features.length ? 'first-dept' : ''}`}>
+                  <span>{f.name}</span>
+                </th>
               ))}
               <th />
             </tr>
           </thead>
           <tbody>
             <tr className="group static">
-              <td colSpan={m.features.length + 2}>AD-groepen</td>
+              <td colSpan={cols.length + 2}>AD-groepen</td>
             </tr>
             {m.groups.map((g) => (
               <tr key={g.group} className="static">
                 <td>{g.label}</td>
-                {m.features.map((f) => (
-                  <td key={f.key}>
+                {cols.map((f, i) => (
+                  <td key={f.key} className={i === m.features.length ? 'first-dept' : ''}>
                     <Toggle on={g.values[f.key]} onChange={() => run(() => api.setGroupFeature(g.group, f.key, !g.values[f.key]))} />
                   </td>
                 ))}
@@ -78,7 +91,7 @@ export default function Features() {
               </tr>
             ))}
             <tr className="static">
-              <td colSpan={m.features.length + 2}>
+              <td colSpan={cols.length + 2}>
                 <form className="row" onSubmit={addGroup}>
                   <input list="known-groups" placeholder="Naam van de AD-groep" value={group} onChange={(e) => setGroup(e.target.value)} />
                   <datalist id="known-groups">
@@ -91,7 +104,7 @@ export default function Features() {
               </td>
             </tr>
             <tr className="group static">
-              <td colSpan={m.features.length + 2}>Gebruikers (klik om een eigen keuze te maken)</td>
+              <td colSpan={cols.length + 2}>Gebruikers (klik om een eigen keuze te maken)</td>
             </tr>
             {m.users.map((u) => (
               <tr key={u.id} className="static">
@@ -99,22 +112,23 @@ export default function Features() {
                   {u.name}
                   <div className="muted small">{u.is_admin ? 'Beheerder: ziet alles' : u.groups.join(', ') || 'geen AD-groepen'}</div>
                 </td>
-                {m.features.map((f) => {
+                {cols.map((f, i) => {
                   const own = u.own[f.key]
                   const on = own ?? u.inherited[f.key]
                   return (
-                    <td key={f.key}>
+                    <td key={f.key} className={i === m.features.length ? 'first-dept' : ''}>
                       <Toggle
                         on={on}
+                        disabled={u.is_admin}
                         title={u.is_admin ? 'Beheerders zien altijd alles' : undefined}
                         onChange={() => !u.is_admin && run(() => api.setUserFeature(u.id, f.key, !on))}
                       />
                       <div className="small">
                         {own === undefined ? (
-                          <span className="muted">via groep</span>
+                          <span className="muted">groep</span>
                         ) : (
                           <button className="link small" title="Terug naar de instelling van de groep" onClick={() => run(() => api.setUserFeature(u.id, f.key, null))}>
-                            eigen keuze ✕
+                            eigen ✕
                           </button>
                         )}
                       </div>

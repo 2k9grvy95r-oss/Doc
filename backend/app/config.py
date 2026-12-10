@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     ad_group: str = ""  # enkel leden van deze AD-groep mogen binnen (leeg = alle domeingebruikers)
     ad_admin_group: str = ""  # leden van deze groep worden beheerder in de app
 
+    # Documentenarchief: map waar de bestanden bewaard worden (bv. D:\\Archief op de server).
+    archive_dir: str = "./archief"
+    archive_max_mb: int = 200
+
     # AI voor het lezen van regelgevingen en leveranciers-DoC's (Claude API).
     # De sleutel typt de beheerder zelf in .env op de server.
     anthropic_api_key: str = ""

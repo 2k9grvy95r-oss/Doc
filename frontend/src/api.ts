@@ -341,11 +341,12 @@ export const createUser = (email: string, name: string, password: string) =>
   request<User>('/api/users', json('POST', { email, name, password }))
 
 // ---- Functies en dashboard ----
-export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen'
+export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen' | 'archief' | `afd_${string}`
 export type Features = Record<FeatureKey, boolean>
 export const myFeatures = () => request<Features>('/api/features/me')
 export type FeatureMatrix = {
   features: { key: FeatureKey; name: string; tile?: boolean }[]
+  departments: { key: FeatureKey; name: string; department: string }[]
   groups: { group: string; label: string; values: Features }[]
   known_groups: string[]
   users: {
@@ -377,3 +378,67 @@ export const itemsWithoutDoc = (group: string) =>
   request<{ group: string; name: string; total: number; items: { item_num: string; description: string }[] }>(
     `/api/dashboard/zonder-doc?group=${encodeURIComponent(group)}&limit=5000`,
   )
+
+// ---- Documentenarchief ----
+export type ArchiveMeta = { doc_types: Record<string, string>; departments: Record<string, string>; link_kinds: Record<string, string> }
+export type ArchiveLink = { kind: string; key: string; label: string }
+export type ArchiveVersion = {
+  id: number
+  version: number
+  filename: string
+  media_type: string
+  size: number
+  uploaded_by: string
+  created_at: string
+  has_text: boolean
+}
+export type ArchiveDoc = {
+  id: number
+  title: string
+  doc_type: string
+  department: string
+  note: string
+  source_path: string
+  retention_until: string | null
+  created_by: string
+  created_at: string
+  updated_at: string
+  links: ArchiveLink[]
+  latest: ArchiveVersion
+}
+export type ArchiveDetail = ArchiveDoc & {
+  versions: ArchiveVersion[]
+  log: { user: string; action: string; detail: string; at: string }[]
+}
+export type ArchiveFilter = { q?: string; doc_type?: string; department?: string; kind?: string; key?: string; offset?: number }
+export const archiveMeta = () => request<ArchiveMeta>('/api/archive/meta')
+export function searchArchive(f: ArchiveFilter) {
+  const params = new URLSearchParams()
+  Object.entries(f).forEach(([k, v]) => v !== undefined && v !== '' && params.set(k, String(v)))
+  return request<{ total: number; items: ArchiveDoc[] }>(`/api/archive/docs?${params}`)
+}
+export function uploadArchive(files: File[], doc_type: string, department: string, links: ArchiveLink[]) {
+  const body = new FormData()
+  files.forEach((f) => body.append('files', f))
+  body.append('doc_type', doc_type)
+  body.append('department', department)
+  body.append('links', JSON.stringify(links))
+  return request<ArchiveDoc[]>('/api/archive/docs', { method: 'POST', body })
+}
+export const getArchiveDoc = (id: number) => request<ArchiveDetail>(`/api/archive/docs/${id}`)
+export const updateArchiveDoc = (id: number, data: Partial<Pick<ArchiveDoc, 'title' | 'doc_type' | 'department' | 'note' | 'retention_until'>>) =>
+  request<ArchiveDetail>(`/api/archive/docs/${id}`, json('PATCH', data))
+export const setArchiveLinks = (id: number, links: ArchiveLink[]) =>
+  request<ArchiveDetail>(`/api/archive/docs/${id}/links`, json('PUT', links))
+export function newArchiveVersion(id: number, file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return request<ArchiveDetail>(`/api/archive/docs/${id}/versions`, { method: 'POST', body })
+}
+export const deleteArchiveDoc = (id: number) => send(`/api/archive/docs/${id}`, { method: 'DELETE' })
+export async function archiveFileUrl(docId: number, versionId: number): Promise<string> {
+  const res = await send(`/api/archive/docs/${docId}/versions/${versionId}/file?inline=true`)
+  return URL.createObjectURL(await res.blob())
+}
+export const downloadArchiveFile = (docId: number, v: ArchiveVersion) =>
+  download(`/api/archive/docs/${docId}/versions/${v.id}/file`, v.filename)

@@ -35,7 +35,9 @@ def test_articles_without_doc_per_group(client, user_headers):
 def test_features_per_group_and_user(client, session_factory, admin_headers):
     kwal = _login(client, session_factory, "kwal@x.be", groups='["Kwaliteit"]')
     aankoop = _login(client, session_factory, "aank@x.be", groups='["Aankoop"]')
-    assert all(client.get("/api/features/me", headers=kwal).json().values())  # standaard alles aan
+    mine = client.get("/api/features/me", headers=kwal).json()
+    assert all(v for k, v in mine.items() if not k.startswith("afd_"))  # standaard alles aan
+    assert not any(v for k, v in mine.items() if k.startswith("afd_"))  # afdelingen standaard uit
 
     # Regelgeving enkel voor de groep Kwaliteit.
     client.put("/api/features/group", json={"group": "*", "feature": "regelgeving", "enabled": False}, headers=admin_headers)
@@ -56,8 +58,7 @@ def test_features_per_group_and_user(client, session_factory, admin_headers):
 
     m = client.get("/api/features/matrix", headers=admin_headers).json()
     assert [g["group"] for g in m["groups"]] == ["*", "kwaliteit"]
-    assert m["groups"][1]["values"] == {"dashboard": False, "zonder_doc": False, "dossiers": False,
-                                        "regelgeving": True, "artikels": False, "sjablonen": False}
+    assert {k for k, v in m["groups"][1]["values"].items() if v} == {"regelgeving"}
     assert "Aankoop" in m["known_groups"]
     assert client.get("/api/features/matrix", headers=kwal).status_code == 403
 

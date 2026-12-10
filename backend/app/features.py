@@ -5,7 +5,8 @@ Regels:
   functies beheren kan enkel een beheerder (AD-groep DocApp-beheerders of vinkje bij de gebruiker).
 - Een eigen keuze voor een gebruiker wint van zijn groepen.
 - Anders staat een functie aan als ze aan staat voor "Alle gebruikers" of voor een van
-  zijn AD-groepen. Zonder instelling staat elke functie aan voor iedereen.
+  zijn AD-groepen. Zonder instelling staat elke functie aan voor iedereen; afdelingen staan
+  standaard uit.
 """
 
 from __future__ import annotations
@@ -29,12 +30,26 @@ FEATURES: list[dict] = [
     {"key": "regelgeving", "name": "Regelgeving"},
     {"key": "artikels", "name": "Artikels"},
     {"key": "sjablonen", "name": "Sjablonen"},
+    {"key": "archief", "name": "Documentenarchief"},
 ]
-KEYS = [f["key"] for f in FEATURES]
+# Afdelingen: wie bij een afdeling hoort, ziet haar dashboard en haar documenten in het archief.
+# Standaard staat geen enkele afdeling aan; de beheerder vinkt ze aan per gebruiker of AD-groep.
+DEPARTMENT_FEATURES: list[dict] = [
+    {"key": f"afd_{k}", "name": name, "department": k}
+    for k, name in [("verkoop", "Verkoop"), ("aankoop", "Aankoop"), ("boekhouding", "Boekhouding"),
+                    ("productieplanning", "Productieplanning"), ("vertegenwoordigers", "Vertegenwoordigers"),
+                    ("magazijn", "Magazijn"), ("vervoer", "Vervoer"), ("kwaliteit", "Kwaliteit")]
+]
+ALL_FEATURES = FEATURES + DEPARTMENT_FEATURES
+KEYS = [f["key"] for f in ALL_FEATURES]
 
 
 def default_for_all(feature: str) -> bool:
-    return True
+    return not feature.startswith("afd_")
+
+
+def departments_of(allowed: dict[str, bool]) -> set[str]:
+    return {f["department"] for f in DEPARTMENT_FEATURES if allowed.get(f["key"])}
 
 
 def user_groups(user: User) -> list[str]:

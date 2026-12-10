@@ -204,3 +204,73 @@ class Question(Base):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     doc: Mapped[SupplierDoc] = relationship(back_populates="questions")
+
+
+class ArchiveDoc(Base):
+    """Een document in het archief (foto, technische fiche, CMR, zendnota, ...), met versies."""
+
+    __tablename__ = "archive_docs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(500), index=True)
+    doc_type: Mapped[str] = mapped_column(String(30), index=True)
+    department: Mapped[str] = mapped_column(String(30), index=True, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    source_path: Mapped[str] = mapped_column(String(1000), default="")  # oorspronkelijke plaats (netwerkschijf)
+    retention_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    versions: Mapped[list["ArchiveVersion"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="ArchiveVersion.version.desc()"
+    )
+    links: Mapped[list["ArchiveLink"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="ArchiveLink.id"
+    )
+
+
+class ArchiveVersion(Base):
+    __tablename__ = "archive_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("archive_docs.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(String(500))
+    media_type: Mapped[str] = mapped_column(String(150))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")  # gelezen tekst, om in te zoeken
+    uploaded_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    doc: Mapped[ArchiveDoc] = relationship(back_populates="versions")
+
+
+class ArchiveLink(Base):
+    """Koppeling van een document aan een artikel, klant, leverancier, order of zending."""
+
+    __tablename__ = "archive_links"
+    __table_args__ = (UniqueConstraint("doc_id", "kind", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("archive_docs.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    key: Mapped[str] = mapped_column(String(100), index=True)
+    label: Mapped[str] = mapped_column(String(255), default="")
+
+    doc: Mapped[ArchiveDoc] = relationship(back_populates="links")
+
+
+class AuditLog(Base):
+    """Wie deed wat met een document (opladen, openen, wijzigen, verwijderen)."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    user: Mapped[str] = mapped_column(String(255))
+    action: Mapped[str] = mapped_column(String(30))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

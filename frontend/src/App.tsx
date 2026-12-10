@@ -4,6 +4,7 @@ import Dossiers from './pages/Dossiers'
 import Regulations from './pages/Regulations'
 import Templates from './pages/Templates'
 import Admin from './pages/Admin'
+import Archive from './pages/Archive'
 import Dashboard from './pages/Dashboard'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
@@ -32,7 +33,7 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
 
   return (
     <form className="card login" onSubmit={submit}>
-      <h1>DoC-app</h1>
+      <h1>ACE Portaal</h1>
       <label>
         {ad?.ad ? 'Windows-gebruikersnaam of e-mailadres' : 'E-mailadres'}
         <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoFocus required />
@@ -157,9 +158,10 @@ function Articles() {
   )
 }
 
-export type Page = 'dashboard' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
+export type Page = 'dashboard' | 'archive' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
 const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
   { key: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
+  { key: 'archive', label: 'Archief', feature: ['archief'] },
   { key: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
   { key: 'regulations', label: 'Regelgeving', feature: ['regelgeving'] },
   { key: 'articles', label: 'Artikels', feature: ['artikels'] },
@@ -202,7 +204,7 @@ export default function App() {
   return (
     <>
       <header>
-        <strong>DoC-app</strong>
+        <strong>ACE Portaal</strong>
         <span>
           {user.name}
           <button
@@ -226,6 +228,7 @@ export default function App() {
       <main>
         {!features && <p className="muted">Laden…</p>}
         {page === 'dashboard' && features?.dashboard && <Dashboard features={features} onOpen={setPage} />}
+        {page === 'archive' && features?.archief && <Archive features={features} isAdmin={user.is_admin} />}
         {page === 'dossiers' && features?.dossiers && <Dossiers />}
         {page === 'regulations' && features?.regelgeving && <Regulations />}
         {page === 'articles' && features?.artikels && <Articles />}
