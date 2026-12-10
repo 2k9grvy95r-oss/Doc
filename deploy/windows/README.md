@@ -111,6 +111,32 @@ cd C:\Apps\doc\backend
 - De netwerkmap blijft ongewijzigd. Opnieuw starten is veilig: wat al overgezet is, wordt
   overgeslagen; een bestand dat intussen gewijzigd is, wordt een nieuwe versie.
 
+## 4e. Leveringsslots (leveranciers melden hun levering aan)
+
+Na het bijwerken (stap 5) verschijnt **Leveringen** voor wie de afdeling Magazijn heeft (Beheer > Functies).
+
+1. **Leveringen > Poorten en uren**: maak de poorten aan met het maximum aantal paletten en containers per slot,
+   en stel de uren, pauzes, leverdagen en gesloten dagen in.
+2. **Beheer > Leveranciers**: zoek de leverancier in het ERP en maak een aanmelding met het e-mailadres van de
+   contactpersoon. Het wachtwoord wordt één keer getoond; geef het door. Bij de eerste aanmelding kiest de
+   leverancier een eigen wachtwoord.
+3. De leverancier meldt zich aan op `http://srvace-rf:8000/leveren` (voorlopig enkel intern), kiest zijn open
+   bestelbonnen, het aantal paletten en containers en een vrij tijdslot. De app kiest de poort.
+
+### Later: het portaal naar buiten zetten
+
+Zet nooit poort 8000 (het interne ACE Portaal) open. Draai het leveranciersdeel als aparte dienst, die enkel
+`/leveren` en `/api/leverancier/...` kent, op een poort die alleen lokaal luistert:
+
+```powershell
+& C:\Tools\nssm\nssm.exe install DocAppLeveren "C:\Apps\doc\backend\.venv\Scripts\python.exe" "-m uvicorn app.supplier_main:app --host 127.0.0.1 --port 8001 --proxy-headers"
+& C:\Tools\nssm\nssm.exe set DocAppLeveren AppDirectory C:\Apps\doc\backend
+& C:\Tools\nssm\nssm.exe start DocAppLeveren
+```
+
+Een reverse proxy (bv. Caddy) zorgt voor HTTPS en stuurt een publieke naam door naar `127.0.0.1:8001`; de
+Stormshield stuurt poort 443 van het publieke adres door naar die proxy.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell

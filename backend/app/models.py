@@ -425,3 +425,80 @@ class ProductionRun(Base):
     remark: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- Leveringsslots: leveranciers melden hun levering aan op een tijdslot aan een poort ---
+
+
+class SupplierLogin(Base):
+    """Aanmelding voor een leverancier uit het ERP (odisy Supplier). Losstaand van de interne gebruikers."""
+
+    __tablename__ = "supplier_logins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_num: Mapped[str] = mapped_column(String(20), index=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), default="")
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    password_hash: Mapped[str] = mapped_column(String(255))
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DockGate(Base):
+    """Een laadpoort met de maximale lading per tijdslot."""
+
+    __tablename__ = "dock_gates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    kind: Mapped[str] = mapped_column(String(20), default="vrachtwagen")  # vrachtwagen, container, gemengd
+    max_pallets: Mapped[int] = mapped_column(Integer, default=26)
+    max_containers: Mapped[int] = mapped_column(Integer, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class DockConfig(Base):
+    """Openingsuren en regels voor het boeken (één rij)."""
+
+    __tablename__ = "dock_config"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day_start: Mapped[str] = mapped_column(String(5), default="07:00")
+    day_end: Mapped[str] = mapped_column(String(5), default="17:00")
+    slot_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    breaks: Mapped[str] = mapped_column(String(100), default="12:00-13:00")  # bv. "12:00-13:00, 15:30-15:45"
+    weekdays: Mapped[str] = mapped_column(String(20), default="1,2,3,4,5")  # 1 = maandag
+    days_ahead: Mapped[int] = mapped_column(Integer, default=28)
+    min_notice_hours: Mapped[int] = mapped_column(Integer, default=12)
+    closed_days: Mapped[str] = mapped_column(Text, default="")  # datums JJJJ-MM-DD, één per regel, met optionele reden
+
+
+class Delivery(Base):
+    """Een aangemelde levering (afspraak) op een tijdslot."""
+
+    __tablename__ = "deliveries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_num: Mapped[str] = mapped_column(String(20), index=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), default="")
+    day: Mapped[date] = mapped_column(Date, index=True)
+    start: Mapped[str] = mapped_column(String(5))  # HH:MM
+    gate_id: Mapped[int] = mapped_column(ForeignKey("dock_gates.id"), index=True)
+    pallets: Mapped[int] = mapped_column(Integer, default=0)
+    containers: Mapped[int] = mapped_column(Integer, default=0)
+    carrier: Mapped[str] = mapped_column(String(255), default="")
+    plate: Mapped[str] = mapped_column(String(50), default="")
+    remark: Mapped[str] = mapped_column(Text, default="")
+    po_nums: Mapped[str] = mapped_column(String(500), default="")  # bestelbonnummers, komma-gescheiden
+    status: Mapped[str] = mapped_column(String(20), default="gepland", index=True)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

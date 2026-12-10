@@ -7,6 +7,7 @@ import Admin from './pages/Admin'
 import Archive from './pages/Archive'
 import Planning from './pages/Planning'
 import Dashboard from './pages/Dashboard'
+import Deliveries from './pages/Deliveries'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -159,10 +160,11 @@ function Articles() {
   )
 }
 
-export type Page = 'dashboard' | 'planning' | 'archive' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
+export type Page = 'dashboard' | 'planning' | 'leveringen' | 'archive' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
 const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
   { key: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
   { key: 'planning', label: 'Productieplanning', feature: ['afd_productieplanning'] },
+  { key: 'leveringen', label: 'Leveringen', feature: ['afd_magazijn'] },
   { key: 'archive', label: 'Archief', feature: ['archief'] },
   { key: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
   { key: 'regulations', label: 'Regelgeving', feature: ['regelgeving'] },
@@ -231,6 +233,7 @@ export default function App() {
         {!features && <p className="muted">Laden…</p>}
         {page === 'dashboard' && features?.dashboard && <Dashboard features={features} onOpen={setPage} />}
         {page === 'planning' && features?.afd_productieplanning && <Planning />}
+        {page === 'leveringen' && features?.afd_magazijn && <Deliveries />}
         {page === 'archive' && features?.archief && <Archive features={features} isAdmin={user.is_admin} />}
         {page === 'dossiers' && features?.dossiers && <Dossiers />}
         {page === 'regulations' && features?.regelgeving && <Regulations />}

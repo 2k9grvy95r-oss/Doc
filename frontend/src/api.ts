@@ -661,3 +661,95 @@ export const listRuns = (q: { machine?: string; item_num?: string } = {}) =>
   request<ProductionRun[]>(`/api/planning/runs?${new URLSearchParams(q as Record<string, string>)}`)
 export const addRun = (r: Partial<ProductionRun>) => request<ProductionRun>('/api/planning/runs', json('POST', r))
 export const deleteRun = (id: number) => send(`/api/planning/runs/${id}`, { method: 'DELETE' })
+
+// ---------- Leveringsslots ----------
+export type SupplierLogin = {
+  id: number
+  supplier_num: string
+  supplier_name: string
+  email: string
+  name: string
+  is_active: boolean
+  must_change_password: boolean
+  created_by: string
+  created_at: string
+  last_login: string | null
+  password: string | null
+}
+export const searchErpSuppliers = (q: string) =>
+  request<SupplierSummary[]>(`/api/leveringen/leveranciers?q=${encodeURIComponent(q)}`)
+export const listSupplierLogins = () => request<SupplierLogin[]>('/api/leveringen/logins')
+export const createSupplierLogin = (supplier_num: string, supplier_name: string, email: string, name: string) =>
+  request<SupplierLogin>('/api/leveringen/logins', json('POST', { supplier_num, supplier_name, email, name }))
+export const updateSupplierLogin = (id: number, data: { is_active?: boolean; name?: string; reset_password?: boolean }) =>
+  request<SupplierLogin>(`/api/leveringen/logins/${id}`, json('PUT', data))
+
+export type GateKind = 'vrachtwagen' | 'container' | 'gemengd'
+export type Gate = {
+  id: number
+  name: string
+  kind: GateKind
+  max_pallets: number
+  max_containers: number
+  position: number
+  is_active: boolean
+}
+export type DockConfig = {
+  day_start: string
+  day_end: string
+  slot_minutes: number
+  breaks: string
+  weekdays: string
+  days_ahead: number
+  min_notice_hours: number
+  closed_days: string
+}
+export type DeliveryStatus = 'gepland' | 'aangekomen' | 'gelost' | 'no_show' | 'geannuleerd'
+export type Delivery = {
+  id: number
+  reference: string
+  supplier_num: string
+  supplier_name: string
+  day: string
+  start: string
+  gate_id: number
+  gate: string
+  pallets: number
+  containers: number
+  carrier: string
+  plate: string
+  remark: string
+  po_nums: string[]
+  status: DeliveryStatus
+  created_by: string
+  created_at: string
+  updated_by: string
+  arrived_at: string | null
+  unloaded_at: string | null
+}
+export type DayPlan = {
+  day: string
+  closed: string | null
+  times: string[]
+  gates: Gate[]
+  deliveries: Delivery[]
+  totals: {
+    deliveries: number
+    pallets: number
+    containers: number
+    pallet_capacity: number
+    container_capacity: number
+    arrived: number
+    no_show: number
+  }
+}
+export const listGates = () => request<Gate[]>('/api/leveringen/poorten')
+export const createGate = (g: Omit<Gate, 'id'>) => request<Gate>('/api/leveringen/poorten', json('POST', g))
+export const updateGate = (g: Gate) => request<Gate>(`/api/leveringen/poorten/${g.id}`, json('PUT', g))
+export const getDockConfig = () => request<DockConfig>('/api/leveringen/instellingen')
+export const saveDockConfig = (c: DockConfig) => request<DockConfig>('/api/leveringen/instellingen', json('PUT', c))
+export const dayPlan = (day: string) => request<DayPlan>(`/api/leveringen/dag?day=${day}`)
+export const updateDelivery = (
+  id: number,
+  data: Partial<Pick<Delivery, 'status' | 'day' | 'start' | 'gate_id' | 'pallets' | 'containers' | 'remark'>> & { force?: boolean },
+) => request<Delivery>(`/api/leveringen/${id}`, json('PUT', data))

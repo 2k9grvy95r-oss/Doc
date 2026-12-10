@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # Planning Tunis: productieorders van dit type (MnfType, leeg = alle) die nog niet in deze fase staan.
     erp_mnf_type: str = "TN"
     erp_mnf_closed_status: str = "70"
+    # Leveringsslots: bestelbonnen (PoMst) in deze fasen (PoStat, komma-gescheiden) worden niet getoond,
+    # en enkel bestelbonnen van de laatste zoveel dagen.
+    erp_po_closed_statuses: str = ""
+    erp_po_lookback_days: int = 730
+
+    # Leveranciersportaal: hoe lang een leverancier aangemeld blijft (minuten).
+    supplier_token_minutes: int = 720
 
     # Aanmelden met het Windows-account (Active Directory via LDAP). Leeg = uit.
     ad_server: str = ""  # bv. ldaps://dc01.dmcorne.local of ldap://dmcorne.local

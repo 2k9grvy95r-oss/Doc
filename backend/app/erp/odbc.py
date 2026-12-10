@@ -40,9 +40,9 @@ VERP, met het aantal stuks (Nico, 8/12/2026; instelling ERP_PACKAGE_UNIT).
 import re
 import time
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent,
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PurchaseOrder, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError
 
@@ -95,6 +95,8 @@ class OdbcErp:
         package_unit: str = "VERP",
         mnf_type: str = "TN",
         mnf_closed_status: str = "70",
+        po_closed_statuses: str = "",
+        po_lookback_days: int = 730,
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -109,6 +111,8 @@ class OdbcErp:
         self._package_unit = package_unit.strip().upper()
         self._mnf_type = mnf_type.strip()
         self._mnf_closed = mnf_closed_status.strip()
+        self._po_closed_statuses = {x.strip() for x in po_closed_statuses.split(",") if x.strip()}
+        self._po_lookback_days = po_lookback_days
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 
     DISTINCT_TTL_SECONDS = 3600
@@ -117,6 +121,8 @@ class OdbcErp:
                   ("odisy", "Supplier", "RecCode"), ("odisy", "Supplier", "Company"),
                   ("odisy", "SuppItem", "RecCode"), ("odisy", "SuppItem", "Company"),
                   ("odisy", "GrpMst", "RecCode"), ("odisy", "GrpMst", "Company"),
+                  ("odisy", "PoMst", "RecCode"), ("odisy", "PoMst", "Company"),
+                  ("odisy", "PoDtl", "RecCode"), ("odisy", "PoDtl", "Company"),
                   ("odisy", "MnfOrdM", "RecCode"), ("odisy", "MnfOrdM", "Company"),
                   ("odisy", "MnfCapD", "RecCode"), ("odisy", "MnfCapD", "Company"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
@@ -275,13 +281,16 @@ class OdbcErp:
                 cur.execute(f'SELECT TOP 1 "DescId" FROM {self._table("Descrip")}')
                 cur.fetchall()
 
-    def _index_filter(self, cur, table: str) -> tuple[str, list]:
+    def _index_filter(self, cur, table: str, active_only: bool = False) -> tuple[str, list]:
         """RecCode en Company IN (alle waarden), zodat OpenEdge de index gebruikt.
 
         Leveranciersgegevens staan onder Company "ACE", artikels onder een lege Company;
         daarom filteren we hier niet op ERP_COMPANY.
         """
-        rc_sql, rc = self._in("RecCode", self._distinct(cur, "odisy", table, "RecCode"))
+        codes = self._distinct(cur, "odisy", table, "RecCode")
+        if active_only:  # RecCode D = verwijderd, I = beginwaarde
+            codes = [c for c in codes if c.upper() not in ("D", "I")] or [""]
+        rc_sql, rc = self._in("RecCode", codes)
         co_sql, co = self._in("Company", self._distinct(cur, "odisy", table, "Company"))
         return f"{rc_sql} AND {co_sql}", rc + co
 
@@ -412,9 +421,10 @@ class OdbcErp:
             for r in rows if _s(r[0])
         ]
 
-    def _rows_in(self, cur, table: str, cols: str, key: str, values: list, extra: str = "", extra_params=()) -> list:
+    def _rows_in(self, cur, table: str, cols: str, key: str, values: list, extra: str = "", extra_params=(),
+                 active_only: bool = False) -> list:
         """SELECT met de indexfilter en key IN (...) in stukken van 200."""
-        where, params = self._index_filter(cur, table)
+        where, params = self._index_filter(cur, table, active_only)
         rows: list = []
         values = sorted(set(values))
         for start in range(0, len(values), 200):
@@ -490,6 +500,49 @@ class OdbcErp:
                 for x in lines:
                     x.supplier_name = names.get(x.po_num, "")
         return sorted(lines, key=lambda x: (x.item_num, x.delivery_date or x.po_date or _MAXDATE))
+
+    def open_purchase_orders(self, supplier_num: str) -> list[PurchaseOrder]:
+        """Via index PoMsti01 (RecCode, Company, SupplNum) de bestelbonnen van de leverancier,
+        dan hun lijnen via PoDtli (PoNum); alleen lijnen die nog niet volledig geleverd zijn."""
+        num = _int(supplier_num)
+        if num is None:
+            return []
+        since = date.today() - timedelta(days=self._po_lookback_days)
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "PoMst", active_only=True)
+            cur.execute(
+                f'SELECT "PoNum", "PoDate", "PoStat" FROM {self._table("PoMst")} '
+                f'WHERE {where} AND "SupplNum" = ? AND "PoDate" >= ?',
+                *params, num, since,
+            )
+            heads = {_s(r[0]): _date(r[1]) for r in cur.fetchall()
+                     if _s(r[0]) and _s(r[2]) not in self._po_closed_statuses}
+            if not heads:
+                return []
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoNum", "PoLine", "ItemNum", "ItemDesc1", "PoQtyPur", "DelvQtyPur", "PurUnit", '
+                '"ConfDlvDat", "ReqDlvDat", "FullDelv", "SupplNum"', "PoNum", [int(n) for n in heads if n.isdigit()],
+                active_only=True)
+        orders: dict[str, PurchaseOrder] = {}
+        for r in rows:
+            po, qty, done = _s(r[0]), _float(r[4]), _float(r[5])
+            if po not in heads or bool(r[9]) or (qty is not None and (done or 0) >= qty) or _int(r[10]) != num:
+                continue
+            order = orders.setdefault(po, PurchaseOrder(po_num=po, po_date=heads[po]))
+            line = PurchaseOrderLine(line=_int(r[1]), item_num=_s(r[2]), description=_s(r[3]), quantity=qty,
+                                     delivered=done, unit=_s(r[6]), delivery_date=_date(r[7]) or _date(r[8]))
+            order.lines.append(line)
+        missing = sorted({x.item_num for o in orders.values() for x in o.lines if x.item_num and not x.description})
+        if missing:
+            texts = self.describe_items(missing)
+            for o in orders.values():
+                for x in o.lines:
+                    x.description = x.description or texts.get(x.item_num, "")
+        for o in orders.values():
+            o.lines.sort(key=lambda x: x.line or 0)
+            dates = [x.delivery_date for x in o.lines if x.delivery_date]
+            o.delivery_date = min(dates) if dates else None
+        return sorted(orders.values(), key=lambda o: (o.delivery_date or o.po_date or _MAXDATE, o.po_num))
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         with self._cursor() as cur:

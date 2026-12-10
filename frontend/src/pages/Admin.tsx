@@ -2,9 +2,10 @@ import { useState } from 'react'
 import type * as api from '../api'
 import Features from './Features'
 import Users from './Users'
+import SupplierLogins from './SupplierLogins'
 
 export default function Admin({ me }: { me: api.User }) {
-  const [tab, setTab] = useState<'users' | 'features'>('users')
+  const [tab, setTab] = useState<'users' | 'features' | 'suppliers'>('users')
   return (
     <div className="stack">
       <div className="subtabs">
@@ -14,8 +15,13 @@ export default function Admin({ me }: { me: api.User }) {
         <button className={tab === 'features' ? 'active' : ''} onClick={() => setTab('features')}>
           Functies
         </button>
+        <button className={tab === 'suppliers' ? 'active' : ''} onClick={() => setTab('suppliers')}>
+          Leveranciers
+        </button>
       </div>
-      {tab === 'users' ? <Users me={me} /> : <Features />}
+      {tab === 'users' && <Users me={me} />}
+      {tab === 'features' && <Features />}
+      {tab === 'suppliers' && <SupplierLogins />}
     </div>
   )
 }

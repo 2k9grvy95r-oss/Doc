@@ -234,3 +234,24 @@ tr.total td { font-weight: 600; border-top: 2px solid #d0d7de; }
 .history { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .dash-grid.wide-right { grid-template-columns: minmax(300px, 1fr) minmax(0, 3fr); }
 @media (max-width: 1100px) { .dash-grid.wide-right { grid-template-columns: 1fr; } }
+/* leveringsslots: poortplanning */
+.tile strong { font-size: 24px; }
+input.num { width: 90px; }
+button.ok { background: #1a7f37; }
+code.password { font-size: 16px; background: #fff; padding: 2px 6px; border-radius: 4px; border: 1px solid #c9ccd1; user-select: all; }
+.dock-layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.dock-scroll { flex: 999 1 640px; min-width: 0; overflow-x: auto; }
+.dock-detail { flex: 1 1 300px; min-width: 0; position: sticky; top: 12px; }
+.dock-grid { display: grid; gap: 6px; min-width: 560px; }
+.dock-head { display: flex; flex-direction: column; padding: 4px 6px; border-bottom: 2px solid #1f2328; }
+.dock-time { font-weight: 600; padding-top: 8px; font-variant-numeric: tabular-nums; }
+.dock-cell { min-height: 58px; border: 1px dashed #d8dbe0; border-radius: 6px; padding: 4px; display: flex; flex-direction: column; gap: 4px; }
+.dock-free { color: #656d76; padding: 2px 4px; }
+.dock-card { text-align: left; color: #1f2328; background: #eef4ff; border: 1px solid #b6cff7; border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.dock-card.on { outline: 2px solid #1f2328; }
+.dock-card-top { display: flex; justify-content: space-between; gap: 6px; }
+.dock-card-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-aangekomen { background: #fff8c5; border-color: #e7d27a; color: #4d3800; }
+.dl-gelost { background: #dafbe1; border-color: #9fd9ae; color: #116329; }
+.dl-no_show { background: #f5f6f8; border-color: #d8dbe0; color: #656d76; }
+.dl-geannuleerd { background: #ffebe9; color: #a40e26; }

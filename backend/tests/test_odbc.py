@@ -170,7 +170,7 @@ def test_distinct_values_are_cached(fake_pyodbc):
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 15
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 19
     fake_pyodbc.log.clear()
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
@@ -260,3 +260,22 @@ def test_open_purchase_lines_only_undelivered(fake_pyodbc):
     [line] = erp.open_purchase_lines(["GR01962"])
     assert line.po_num == "90080" and line.supplier_name == "Pöls" and line.delivery_date == date(2026, 12, 20)
     assert erp.open_purchase_lines([]) == []
+
+
+def test_open_purchase_orders_of_supplier(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."PoMst"'] = [(4500231, date(2026, 11, 20), "20"), (4500100, date(2026, 10, 1), "90")]
+    fake_pyodbc.results['FROM PUB."PoDtl"'] = [
+        # PoNum, PoLine, ItemNum, ItemDesc1, PoQtyPur, DelvQtyPur, PurUnit, ConfDlvDat, ReqDlvDat, FullDelv, SupplNum
+        (4500231, 2, "HY00002", "PP schaal", 1000.0, 0.0, "ST", None, date(2026, 12, 15), 0, 77),
+        (4500231, 1, "HY00001", "PP deksel", 500.0, 500.0, "ST", None, date(2026, 12, 15), 0, 77),
+        (4500231, 3, "HY00003", "PET", 100.0, 10.0, "ST", date(2026, 12, 14), None, 1, 77),
+    ]
+    erp = OdbcErp("DSN=x", company="", po_closed_statuses="90")
+    [order] = erp.open_purchase_orders("77")
+    assert order.po_num == "4500231" and [x.line for x in order.lines] == [2]
+    assert order.delivery_date == date(2026, 12, 15)
+    sql, params = next((s, p) for s, p in fake_pyodbc.log if 'FROM PUB."PoMst"' in s and "SELECT DISTINCT" not in s)
+    assert '"RecCode" IN' in sql and '"SupplNum" = ?' in sql and 77 in params
+    assert erp.open_purchase_orders("abc") == []
