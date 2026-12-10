@@ -24,6 +24,9 @@ Productieregistratie en Overzicht Adequat. Zichtbaar voor wie in Beheer > Functi
 - In de app: in productie, bij de meisjes, klaar, urgent, opmerking, laatste vertrek, machine en volgorde per POT;
   camions en paklijsten; papierstock in Tunis en zendingen onderweg; machines, artikelfiche productie en runs.
   Elke wijziging wordt bewaard met naam en tijdstip.
+- Eenmalig de bestaande Excel overnemen (op de server, in `backend`):
+  `.\.venv\Scripts\python -m app.cli importeer-planning "C:\pad\naar\planning.xlsx" --proef` toont wat er zou
+  gebeuren; zonder `--proef` wordt het bewaard. Opnieuw uitvoeren mag: niets wordt dubbel ingelezen.
 
 ## Opbouw
 

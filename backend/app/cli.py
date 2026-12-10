@@ -13,6 +13,7 @@ Een netwerkmap in het archief zetten (eerst proberen met --proef):
 import argparse
 import getpass
 import sys
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -98,6 +99,24 @@ def import_archive(args) -> int:
     return 0 if not r.errors else 2
 
 
+def import_planning_excel(args) -> int:
+    from .planning_import import import_planning
+
+    path = Path(args.bestand)
+    if not path.is_file():
+        print(f"Bestand niet gevonden: {path}", file=sys.stderr)
+        return 1
+    with SessionLocal() as db:
+        import_planning(db, path)
+        if args.proef:
+            db.rollback()
+            print("Proef: niets bewaard.")
+        else:
+            db.commit()
+            print("Bewaard.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -115,6 +134,9 @@ def main() -> int:
     p.add_argument("--koppel-map", default="", help="koppel aan de naam van de eerste submap: artikel, klant, "
                                                     "leverancier, order of zending")
     p.add_argument("--proef", action="store_true", help="enkel tellen, niets bewaren")
+    p = sub.add_parser("importeer-planning", help="Neem de planning-Excel van Tunis eenmalig over in de app")
+    p.add_argument("bestand", help="Pad naar de Excel, bv. C:\\temp\\planning.xlsx")
+    p.add_argument("--proef", action="store_true", help="enkel tonen wat er zou gebeuren, niets bewaren")
     args = parser.parse_args()
     if args.cmd == "create-admin":
         return create_admin(args.email, args.name)
@@ -124,6 +146,8 @@ def main() -> int:
         return reset_password(args.email)
     if args.cmd == "importeer":
         return import_archive(args)
+    if args.cmd == "importeer-planning":
+        return import_planning_excel(args)
     return 1
 
 
