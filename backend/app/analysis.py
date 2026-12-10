@@ -126,7 +126,8 @@ def apply_analysis(db: Session, doc: SupplierDoc, result: SupplierAnalysis) -> N
     for q in [q for q in doc.questions if not q.answer]:
         doc.questions.remove(q)
     for q in result.questions:
-        doc.questions.append(Question(topic=q.topic, question=q.question, options=json.dumps(q.options, ensure_ascii=False)))
+        doc.questions.append(Question(topic=q.topic, question=q.question, options=json.dumps(q.options, ensure_ascii=False),
+                                      file=q.file[:255], page=max(0, q.page), quote=q.quote))
     doc.status = "klaar"
     db.commit()
 

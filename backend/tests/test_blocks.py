@@ -127,3 +127,39 @@ def test_manual_translation(client, user_headers):
     answer = TranslateAi().translate_block("x").model_dump_json()
     r = client.post(f"/api/blocks/{block['id']}/manual-result", json={"text": answer}, headers=user_headers)
     assert r.json()["blocks"][0]["text_fr"] == "3. CONFORMITÉ LÉGALE"
+
+
+def test_question_location_and_copy_previous(client, user_headers):
+    from app.ai import DoubtQuestion, SupplierAnalysis
+
+    class Ai(TranslateAi):
+        def analyze_supplier_doc(self, files, requirements, answers, articles):
+            return SupplierAnalysis(
+                supplier_name="Contital", document_title="DoC", document_date="", products="", fields=[],
+                legal_references=[], checks=[],
+                questions=[DoubtQuestion(topic="wet", question="Welke wet?", options=[], file="contital.pdf", page=1,
+                                         quote="LEGAL CONFORMITY: Regulation 1935/2004/EC"),
+                           DoubtQuestion(topic="x", question="Iets anders?", options=[], file="", page=0, quote="")])
+
+    app.dependency_overrides[get_ai_factory] = lambda: (lambda: Ai())
+    doc = _doc(client, user_headers)
+    doc = client.get(f"/api/documents/{doc['id']}", headers=user_headers).json()
+    q1, q2 = doc["questions"]
+    assert q1["has_location"] and not q2["has_location"]
+    loc = client.get(f"/api/questions/{q1['id']}/location", headers=user_headers).json()
+    assert loc["file_id"] == doc["files"][0]["id"] and loc["page"] == 0 and len(loc["boxes"]) == 1
+    assert 0.4 < loc["boxes"][0]["y"] < 0.5
+    assert client.get(f"/api/questions/{q2['id']}/location", headers=user_headers).json()["file_id"] is None
+
+    pdf = doc["files"][0]
+    client.post(f"/api/documents/{doc['id']}/blocks", headers=user_headers, json={
+        "file_id": pdf["id"], "x": 0.05, "y": 0.45, "w": 0.9, "h": 0.04, "slot": "Wet"})
+    # Nieuwe versie met hetzelfde bestand: de blokken overnemen.
+    d_id = doc["dossier_id"]
+    v2 = client.post(f"/api/dossiers/{d_id}/documents", headers=user_headers,
+                     files=[("files", ("contital.pdf", make_pdf(), "application/pdf"))]).json()
+    v2 = client.get(f"/api/documents/{v2['id']}", headers=user_headers).json()
+    assert v2["previous_blocks"] == 1 and v2["blocks"] == []
+    r = client.post(f"/api/documents/{v2['id']}/blocks/copy-previous", headers=user_headers).json()
+    assert [b["slot"] for b in r["blocks"]] == ["Wet"]
+    assert "LEGAL CONFORMITY" in r["blocks"][0]["original"] and "Overgenomen van versie 1" in r["blocks"][0]["doubt"]

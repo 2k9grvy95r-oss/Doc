@@ -233,6 +233,9 @@ class Question(Base):
     topic: Mapped[str] = mapped_column(String(255), default="")
     question: Mapped[str] = mapped_column(Text)
     options: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst
+    file: Mapped[str] = mapped_column(String(255), default="")  # waar het stuk staat
+    page: Mapped[int] = mapped_column(Integer, default=0)  # vanaf 1; 0 = onbekend
+    quote: Mapped[str] = mapped_column(Text, default="")
     answer: Mapped[str] = mapped_column(Text, default="")
     answered_by: Mapped[str] = mapped_column(String(255), default="")
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

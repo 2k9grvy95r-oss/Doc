@@ -1,4 +1,4 @@
-"""leveranciersblokken: aangeduide stukken van de leveranciers-DoC
+"""leveranciersblokken: aangeduide stukken van de leveranciers-DoC, en waar een vraag over gaat
 
 Revision ID: 0010
 Revises: 0009
@@ -39,8 +39,15 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_supplier_blocks_doc_id'), 'supplier_blocks', ['doc_id'], unique=False)
+    # Waar het stuk staat waarover een vraag gaat (om het op te lichten in de PDF).
+    op.add_column('questions', sa.Column('file', sa.String(length=255), nullable=False, server_default=''))
+    op.add_column('questions', sa.Column('page', sa.Integer(), nullable=False, server_default='0'))
+    op.add_column('questions', sa.Column('quote', sa.Text(), nullable=False, server_default=''))
 
 
 def downgrade() -> None:
+    op.drop_column('questions', 'quote')
+    op.drop_column('questions', 'page')
+    op.drop_column('questions', 'file')
     op.drop_index(op.f('ix_supplier_blocks_doc_id'), table_name='supplier_blocks')
     op.drop_table('supplier_blocks')

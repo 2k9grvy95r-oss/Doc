@@ -241,7 +241,7 @@ export type Summary = {
   missing_fields: string[]
   ready: boolean
 }
-export type Question = { id: number; topic: string; question: string; options: string[]; answer: string; answered_by: string }
+export type Question = { id: number; topic: string; question: string; options: string[]; answer: string; answered_by: string; has_location: boolean }
 export type FieldValue = {
   key: string
   value_en: string
@@ -288,6 +288,7 @@ export type DocDetail = DocInfo & {
   field_help: Record<string, string>
   requirements: Record<number, string>
   blocks: SupplierBlock[]
+  previous_blocks: number
 }
 export type Dossier = {
   id: number
@@ -361,6 +362,9 @@ export const translateBlock = (id: number) => request<DocDetail>(`/api/blocks/${
 export const blockManualPrompt = (id: number) => request<{ prompt: string }>(`/api/blocks/${id}/manual-prompt`)
 export const blockManualResult = (id: number, text: string) =>
   request<DocDetail>(`/api/blocks/${id}/manual-result`, json('POST', { text }))
+export const copyPreviousBlocks = (docId: number) => request<DocDetail>(`/api/documents/${docId}/blocks/copy-previous`, { method: 'POST' })
+export type Location = { file_id: number | null; page: number; boxes: { x: number; y: number; w: number; h: number }[] }
+export const questionLocation = (id: number) => request<Location>(`/api/questions/${id}/location`)
 export const blockSlots = () => request<string[]>('/api/block-slots')
 export const downloadDoc = (itemNum: string, lang: Language, docId: number, templateId: number | null) =>
   download(

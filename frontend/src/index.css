@@ -289,3 +289,5 @@ fieldset.plain legend { font-weight: 600; margin-bottom: 4px; }
 pre.original { white-space: pre-wrap; font-size: 12px; background: #f5f6f8; padding: 8px; border-radius: 6px; }
 .warning { background: #fff8c5; color: #7d4e00; padding: 8px 10px; border-radius: 6px; margin: 0; }
 button.link.danger { border: 0; background: none; }
+.marker.readonly { cursor: default; }
+.hl { position: absolute; background: rgba(255, 211, 61, 0.45); outline: 2px solid #bf8700; border-radius: 2px; }

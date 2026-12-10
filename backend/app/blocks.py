@@ -102,6 +102,23 @@ def extract(content: bytes, media_type: str, page: int, box: tuple[float, float,
     return _tidy(text), png
 
 
+def find(content: bytes, media_type: str, page: int, quote: str) -> list[tuple[float, float, float, float]]:
+    """Waar het stukje tekst op de pagina staat (als fracties). Leeg bij een scan of als het niet gevonden wordt."""
+    if media_type != PDF or not quote.strip():
+        return []
+    with _pdf(content) as doc:
+        if not 0 <= page < doc.page_count:
+            return []
+        pg = doc[page]
+        r = pg.rect
+        words = quote.split()
+        hits = pg.search_for(" ".join(words))
+        # Lukt het niet in één keer (regeleinde, koppelteken), zoek dan het begin en het einde apart.
+        if not hits and len(words) >= 6:
+            hits = pg.search_for(" ".join(words[:4])) + pg.search_for(" ".join(words[-4:]))
+        return [((h.x0 - r.x0) / r.width, (h.y0 - r.y0) / r.height, h.width / r.width, h.height / r.height) for h in hits]
+
+
 def _tidy(text: str) -> str:
     lines = [" ".join(line.split()) for line in text.splitlines()]
     out: list[str] = []

@@ -10,7 +10,7 @@ from ..ai import (
     FIELD_HELP, AiError, BlockTranslation, SupplierAnalysis, manual_analysis_prompt, manual_translate_prompt,
     parse_manual,
 )
-from ..blocks import BlockError, can_mark, extract, page_count, render_page, slot_key
+from ..blocks import BlockError, can_mark, extract, find, page_count, render_page, slot_key
 from ..analysis import active_requirements, analysis_inputs, analyze_document, apply_analysis, summary
 from ..db import get_db, get_session_factory
 from ..erp import ErpSource, get_erp
@@ -65,6 +65,7 @@ class QuestionOut(BaseModel):
     options: list[str]
     answer: str
     answered_by: str
+    has_location: bool  # de AI gaf aan waar in het document het stuk staat
 
 
 class FileOut(BaseModel):
@@ -133,6 +134,7 @@ class DocDetail(DocOut):
     field_help: dict[str, str] = FIELD_HELP
     requirements: dict[int, str] = {}  # id -> "10/2011 Art. 12: Globale migratie"
     blocks: list[BlockOut] = []
+    previous_blocks: int = 0  # blokken in de vorige versie, om over te nemen
 
 
 class DossierOut(BaseModel):
@@ -190,7 +192,7 @@ def _block_out(b: SupplierBlock) -> BlockOut:
 
 def _question_out(q: Question) -> QuestionOut:
     return QuestionOut(id=q.id, topic=q.topic, question=q.question, options=json.loads(q.options or "[]"),
-                       answer=q.answer, answered_by=q.answered_by)
+                       answer=q.answer, answered_by=q.answered_by, has_location=bool(q.file or q.page or q.quote))
 
 
 def _requirement_names(db: Session, analysis: dict | None) -> dict[int, str]:
@@ -215,7 +217,16 @@ def _doc_detail(doc: SupplierDoc) -> DocDetail:
         questions=[_question_out(q) for q in doc.questions],
         summary=summary(doc),
         blocks=[_block_out(b) for b in doc.blocks],
+        previous_blocks=len(prev.blocks) if (prev := _previous_with_blocks(doc)) else 0,
     )
+
+
+def _previous_with_blocks(doc: SupplierDoc) -> SupplierDoc | None:
+    """De meest recente vorige versie van dit dossier die blokken heeft."""
+    for other in doc.dossier.documents:  # nieuwste eerst
+        if other.version < doc.version and other.blocks:
+            return other
+    return None
 
 
 def _dossier_out(d: Dossier) -> DossierOut:
@@ -602,3 +613,78 @@ def block_slots(db: Session = Depends(get_db)) -> list[str]:
             except ValueError:
                 pass
     return sorted(names, key=str.lower)
+
+
+@router.post("/documents/{doc_id}/blocks/copy-previous", response_model=DocDetail)
+def copy_previous_blocks(doc_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Dezelfde kaders als in de vorige versie, opnieuw uitgelezen uit de nieuwe bestanden.
+
+    Bestanden worden gekoppeld op naam, anders op volgorde. Een kader op een pagina die niet meer
+    bestaat, wordt overgeslagen. De gebruiker kijkt de blokken daarna na (doubt).
+    """
+    doc = _get_doc(db, doc_id)
+    prev = _previous_with_blocks(doc)
+    if prev is None:
+        raise HTTPException(status_code=404, detail="Geen vorige versie met blokken")
+    by_name = {f.filename: f for f in doc.files if can_mark(f.media_type)}
+    markable = [f for f in doc.files if can_mark(f.media_type)]
+    prev_files = [f for f in prev.files if can_mark(f.media_type)]
+    skipped = 0
+    for b in prev.blocks:
+        old = next((f for f in prev.files if f.id == b.file_id), None)
+        target = by_name.get(old.filename) if old else None
+        if target is None and old in prev_files and prev_files.index(old) < len(markable):
+            target = markable[prev_files.index(old)]
+        if target is None:
+            skipped += 1
+            continue
+        try:
+            text, png = extract(target.content, target.media_type, b.page, (b.x, b.y, b.w, b.h))
+        except BlockError:
+            skipped += 1
+            continue
+        doc.blocks.append(SupplierBlock(
+            file_id=target.id, page=b.page, x=b.x, y=b.y, w=b.w, h=b.h, slot=b.slot, mode=b.mode, original=text,
+            text_nl=text, text_fr=text, text_en=text, image=png, created_by=user.name,
+            doubt=f"Overgenomen van versie {prev.version}: kijk na of het kader nog juist staat"
+            + ("" if b.mode == "image" else " en vertaal de tekst opnieuw") + ".",
+        ))
+    db.commit()
+    detail = _doc_detail(doc)
+    if skipped:
+        detail.error = (detail.error + " " if detail.error else "") + f"{skipped} blok(ken) konden niet overgenomen worden."
+    return detail
+
+
+@router.get("/questions/{question_id}/location")
+def question_location(question_id: int, db: Session = Depends(get_db)) -> dict:
+    """Waar het stuk staat waarover de vraag gaat: bestand, pagina en kaders om op te lichten."""
+    q = db.get(Question, question_id)
+    if q is None:
+        raise HTTPException(status_code=404, detail="Vraag niet gevonden")
+    files = q.doc.files
+    f = next((x for x in files if x.filename == q.file), None)
+    if f is None and q.file:
+        f = next((x for x in files if q.file.lower() in x.filename.lower() or x.filename.lower() in q.file.lower()), None)
+    page = max(0, q.page - 1)
+    if f is None:
+        # Geen (herkenbare) bestandsnaam: zoek het citaat in alle PDF's.
+        for x in files:
+            try:
+                count = page_count(x.content, x.media_type) if can_mark(x.media_type) else 0
+            except BlockError:
+                continue
+            pages = [page] if q.page else range(count)
+            for p in pages:
+                if p < count and q.quote and find(x.content, x.media_type, p, q.quote):
+                    f, page = x, p
+                    break
+            if f:
+                break
+    if f is None:
+        return {"file_id": None, "page": 0, "boxes": []}
+    try:
+        boxes = find(f.content, f.media_type, page, q.quote)
+    except BlockError:
+        boxes = []
+    return {"file_id": f.id, "page": page, "boxes": [dict(zip("xywh", b)) for b in boxes]}

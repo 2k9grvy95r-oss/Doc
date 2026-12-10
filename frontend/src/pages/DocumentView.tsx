@@ -104,12 +104,13 @@ export default function DocumentView({
       {error && <p className="error">{error}</p>}
       {step === 'blokken' ? (
         <BlocksStep doc={doc} onDoc={setDoc} onError={setError} />
+      ) : step === 'vragen' ? (
+        <QuestionsStep doc={doc} onDoc={setDoc} reload={load} next={() => setStep('blokken')} />
       ) : (
         <div className="compose">
           <FilePreview doc={doc} />
           <section className="card stack">
             {step === 'docs' && <DocsStep doc={doc} onDoc={setDoc} next={() => setStep(firstStep(doc) === 'docs' ? 'docs' : 'vragen')} />}
-            {step === 'vragen' && <QuestionsStep doc={doc} onDoc={setDoc} reload={load} next={() => setStep('blokken')} />}
             {step === 'waarden' && <ValuesStep doc={doc} onDoc={setDoc} />}
             {step === 'maken' && <MakeStep doc={doc} dossierId={dossierId} items={items} onError={setError} />}
           </section>
@@ -217,7 +218,9 @@ function QuestionsStep({ doc, onDoc, reload, next }: { doc: api.DocDetail; onDoc
   }
 
   return (
-    <>
+    <div className="compose">
+      {q?.has_location ? <QuestionPlace doc={doc} q={q} /> : <FilePreview doc={doc} />}
+      <section className="card stack">
       {q ? (
         <>
           <div className="row">
@@ -285,7 +288,47 @@ function QuestionsStep({ doc, onDoc, reload, next }: { doc: api.DocDetail; onDoc
             ))}
         </div>
       )}
-    </>
+      </section>
+    </div>
+  )
+}
+
+/** De pagina waarover de vraag gaat, met het stuk geel aangeduid. */
+function QuestionPlace({ doc, q }: { doc: api.DocDetail; q: api.Question }) {
+  const [loc, setLoc] = useState<api.Location | null>(null)
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let gone = false
+    setLoc(null)
+    setUrl(null)
+    api.questionLocation(q.id).then(async (l) => {
+      if (gone) return
+      setLoc(l)
+      if (l.file_id !== null) {
+        const u = await api.pageUrl(doc.id, l.file_id, l.page)
+        if (!gone) setUrl(u)
+      }
+    }, () => !gone && setLoc({ file_id: null, page: 0, boxes: [] }))
+    return () => {
+      gone = true
+    }
+  }, [doc.id, q.id])
+  if (loc && loc.file_id === null) return <FilePreview doc={doc} />
+  const file = doc.files.find((f) => f.id === loc?.file_id)
+  return (
+    <section className="card preview">
+      <div className="muted small">
+        {file ? `${file.filename} · pagina ${loc!.page + 1}` : 'Plaats in het document zoeken…'}
+        {loc && file && loc.boxes.length === 0 && ' · de passage zelf kon niet aangeduid worden (gescand document?)'}
+      </div>
+      <div className="marker readonly">
+        {url ? <img src={url} alt={`Pagina ${loc!.page + 1}`} /> : <div className="marker-loading muted">Pagina laden…</div>}
+        {url &&
+          loc?.boxes.map((b, i) => (
+            <div key={i} className="hl" style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />
+          ))}
+      </div>
+    </section>
   )
 }
 
@@ -417,7 +460,18 @@ function BlocksStep({ doc, onDoc, onError }: { doc: api.DocDetail; onDoc: (d: ap
       </section>
       <section className="stack">
         {draft && !drawing && <NewBlock slots={slots} page={page} onSave={save} onCancel={() => setDraft(null)} />}
-        {doc.blocks.length === 0 && !draft && (
+        {doc.blocks.length === 0 && doc.previous_blocks > 0 && !draft && (
+          <div className="card stack">
+            <strong>De vorige versie had {doc.previous_blocks} {doc.previous_blocks === 1 ? 'blok' : 'blokken'}.</strong>
+            <span className="muted small">Neem dezelfde kaders over; de tekst wordt opnieuw uit dit document gelezen. Kijk daarna na of ze nog juist staan.</span>
+            <div className="buttons">
+              <button onClick={() => api.copyPreviousBlocks(doc.id).then(onDoc, (err) => onError(errorText(err, 'Overnemen mislukt')))}>
+                Blokken van de vorige versie overnemen
+              </button>
+            </div>
+          </div>
+        )}
+        {doc.blocks.length === 0 && doc.previous_blocks === 0 && !draft && (
           <div className="card muted">
             Nog geen blokken. Duid bv. de wettelijke conformiteit of de samenstelling aan. In de sjabloonmaker zet je een
             "Leveranciersblok" met dezelfde naam op de plek waar het in de DoC moet komen.
