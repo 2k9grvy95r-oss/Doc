@@ -175,6 +175,9 @@ class SupplierDoc(Base):
     questions: Mapped[list["Question"]] = relationship(
         back_populates="doc", cascade="all, delete-orphan", order_by="Question.id"
     )
+    blocks: Mapped[list["SupplierBlock"]] = relationship(
+        back_populates="doc", cascade="all, delete-orphan", order_by="SupplierBlock.id"
+    )
 
 
 class SupplierFile(Base):
@@ -189,6 +192,37 @@ class SupplierFile(Base):
     doc: Mapped[SupplierDoc] = relationship(back_populates="files")
 
 
+class SupplierBlock(Base):
+    """Een stuk van de leveranciers-DoC dat de gebruiker aanduidde, om als blok in het sjabloon te zetten.
+
+    Positie als fractie (0..1) van de pagina. mode "text": de tekst (per taal aanpasbaar);
+    mode "image": een uitsnede van het kader, bv. een tabel die ongewijzigd mee moet.
+    """
+
+    __tablename__ = "supplier_blocks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("supplier_docs.id", ondelete="CASCADE"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("supplier_files.id", ondelete="CASCADE"))
+    page: Mapped[int] = mapped_column(Integer, default=0)
+    x: Mapped[float] = mapped_column()
+    y: Mapped[float] = mapped_column()
+    w: Mapped[float] = mapped_column()
+    h: Mapped[float] = mapped_column()
+    slot: Mapped[str] = mapped_column(String(80))  # naam van het sjabloonblok
+    mode: Mapped[str] = mapped_column(String(10), default="text")  # text, image
+    original: Mapped[str] = mapped_column(Text, default="")
+    text_nl: Mapped[str] = mapped_column(Text, default="")
+    text_fr: Mapped[str] = mapped_column(Text, default="")
+    text_en: Mapped[str] = mapped_column(Text, default="")
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # PNG van het kader
+    doubt: Mapped[str] = mapped_column(Text, default="")  # twijfel van de AI bij het vertalen
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    doc: Mapped[SupplierDoc] = relationship(back_populates="blocks")
+
+
 class Question(Base):
     """Een vraag bij twijfel. Het antwoord gaat mee in de volgende analyse."""
 
@@ -199,6 +233,9 @@ class Question(Base):
     topic: Mapped[str] = mapped_column(String(255), default="")
     question: Mapped[str] = mapped_column(Text)
     options: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst
+    file: Mapped[str] = mapped_column(String(255), default="")  # waar het stuk staat
+    page: Mapped[int] = mapped_column(Integer, default=0)  # vanaf 1; 0 = onbekend
+    quote: Mapped[str] = mapped_column(Text, default="")
     answer: Mapped[str] = mapped_column(Text, default="")
     answered_by: Mapped[str] = mapped_column(String(255), default="")
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

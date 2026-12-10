@@ -50,7 +50,7 @@ export type Style = {
   font?: string | null
 }
 export type DesignRow = { label: Texts; value: Texts }
-export type BlockType = 'text' | 'fields' | 'specs' | 'legal' | 'image' | 'pagebreak' | 'spacer'
+export type BlockType = 'text' | 'fields' | 'specs' | 'legal' | 'image' | 'pagebreak' | 'spacer' | 'supplier'
 export type Block = {
   id: string
   type: BlockType
@@ -65,6 +65,7 @@ export type Block = {
   value_mode?: 'lang' | 'all'
   image?: string | null
   width_mm?: number
+  slot?: string
 }
 export type Design = {
   font: string
@@ -240,7 +241,7 @@ export type Summary = {
   missing_fields: string[]
   ready: boolean
 }
-export type Question = { id: number; topic: string; question: string; options: string[]; answer: string; answered_by: string }
+export type Question = { id: number; topic: string; question: string; options: string[]; answer: string; answered_by: string; has_location: boolean }
 export type FieldValue = {
   key: string
   value_en: string
@@ -259,6 +260,25 @@ export type Analysis = {
   checks: { requirement_id: number; status: string; explanation: string; source: string }[]
   questions: unknown[]
 }
+export type SupplierBlock = {
+  id: number
+  file_id: number
+  page: number
+  x: number
+  y: number
+  w: number
+  h: number
+  slot: string
+  key: string
+  mode: 'text' | 'image'
+  original: string
+  text_nl: string
+  text_fr: string
+  text_en: string
+  has_image: boolean
+  doubt: string
+  created_by: string
+}
 export type DocDetail = DocInfo & {
   dossier_id: number
   analysis: Analysis | null
@@ -267,6 +287,8 @@ export type DocDetail = DocInfo & {
   summary: Summary
   field_help: Record<string, string>
   requirements: Record<number, string>
+  blocks: SupplierBlock[]
+  previous_blocks: number
 }
 export type Dossier = {
   id: number
@@ -320,6 +342,30 @@ export async function fileUrl(docId: number, fileId: number): Promise<string> {
   const res = await send(`/api/documents/${docId}/files/${fileId}`)
   return URL.createObjectURL(await res.blob())
 }
+export const filePages = (docId: number, fileId: number) =>
+  request<{ pages: number }>(`/api/documents/${docId}/files/${fileId}/pages`)
+export async function pageUrl(docId: number, fileId: number, page: number): Promise<string> {
+  const res = await send(`/api/documents/${docId}/files/${fileId}/pages/${page}`)
+  return URL.createObjectURL(await res.blob())
+}
+export type BlockBox = { file_id: number; page: number; x: number; y: number; w: number; h: number }
+export const createBlock = (docId: number, box: BlockBox, slot: string, mode: 'text' | 'image') =>
+  request<DocDetail>(`/api/documents/${docId}/blocks`, json('POST', { ...box, slot, mode }))
+export const updateBlock = (id: number, data: Partial<Pick<SupplierBlock, 'slot' | 'mode' | 'text_nl' | 'text_fr' | 'text_en'>>) =>
+  request<DocDetail>(`/api/blocks/${id}`, json('PATCH', data))
+export const deleteBlock = (id: number) => request<DocDetail>(`/api/blocks/${id}`, { method: 'DELETE' })
+export async function blockImageUrl(id: number): Promise<string> {
+  const res = await send(`/api/blocks/${id}/image`)
+  return URL.createObjectURL(await res.blob())
+}
+export const translateBlock = (id: number) => request<DocDetail>(`/api/blocks/${id}/translate`, { method: 'POST' })
+export const blockManualPrompt = (id: number) => request<{ prompt: string }>(`/api/blocks/${id}/manual-prompt`)
+export const blockManualResult = (id: number, text: string) =>
+  request<DocDetail>(`/api/blocks/${id}/manual-result`, json('POST', { text }))
+export const copyPreviousBlocks = (docId: number) => request<DocDetail>(`/api/documents/${docId}/blocks/copy-previous`, { method: 'POST' })
+export type Location = { file_id: number | null; page: number; boxes: { x: number; y: number; w: number; h: number }[] }
+export const questionLocation = (id: number) => request<Location>(`/api/questions/${id}/location`)
+export const blockSlots = () => request<string[]>('/api/block-slots')
 export const downloadDoc = (itemNum: string, lang: Language, docId: number, templateId: number | null) =>
   download(
     `/api/articles/${encodeURIComponent(itemNum)}/productfiche?lang=${lang}&doc_id=${docId}` +

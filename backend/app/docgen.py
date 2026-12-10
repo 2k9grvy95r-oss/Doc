@@ -12,6 +12,7 @@ zodat niets stilletjes leeg blijft.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from datetime import date
 
@@ -66,13 +67,16 @@ def _load(content: bytes) -> DocxTemplate:
 
 
 def check_template(content: bytes) -> dict:
-    """Geeft de gebruikte velden terug, en welke de app niet kent (waarschijnlijk een tikfout)."""
+    """Geeft de gebruikte velden terug, en welke de app niet kent (waarschijnlijk een tikfout).
+
+    Velden die met blok_ beginnen zijn leveranciersblokken (aangeduid in het dossier).
+    """
     tpl = _load(content)
     try:
         used = set(tpl.get_undeclared_template_variables(Environment()))
     except TemplateError as exc:
         raise TemplateInvalid(f"Fout in een invulplek van het sjabloon: {exc.message}") from exc
-    return {"fields": sorted(used), "unknown": sorted(used - KNOWN_FIELDS)}
+    return {"fields": sorted(used), "unknown": sorted(u for u in used - KNOWN_FIELDS if not u.startswith("blok_"))}
 
 
 def _number(value: float | None, lang: str) -> str:
@@ -137,8 +141,68 @@ def supplier_context(analysis: dict | None, overrides: dict, lang: str) -> dict:
     return ctx
 
 
+class BlockImage:
+    """Een uitsnede uit de leveranciers-DoC; wordt bij het invullen een afbeelding in Word."""
+
+    def __init__(self, png: bytes, width_mm: float) -> None:
+        self.png, self.width_mm = png, width_mm
+
+
+def block_context(blocks, lang: str) -> dict:
+    """Aangeduide blokken -> invulplekken blok_<naam>. Meerdere blokken met dezelfde naam komen onder elkaar."""
+    from .blocks import png_size, slot_key
+
+    ctx: dict = {}
+    for b in blocks:
+        key = slot_key(b.slot)
+        if b.mode == "image" and b.image:
+            width_px, _ = png_size(b.image)
+            value = BlockImage(b.image, min(170.0, width_px / 200 * 25.4))  # uitsnede op 200 dpi
+        else:
+            value = getattr(b, f"text_{lang}") or b.original
+            if not value:
+                continue
+        ctx.setdefault(key, []).append(value)
+    return ctx
+
+
+def _prepare(tpl: DocxTemplate, context: dict) -> dict:
+    """Blokken omzetten naar iets wat docxtpl kan tonen.
+
+    In een eigen alinea ({{p blok_x }}, zo zet de sjabloonmaker het) wordt het een stuk document met
+    tekst en afbeeldingen. Midden in een zin ({{ blok_x }}, met de hand in Word) wordt het tekst met
+    regeleinden, of de afbeelding.
+    """
+    from docx.shared import Mm
+    from docxtpl import InlineImage, Listing
+
+    xml = tpl.get_xml()
+    out = dict(context)
+    for key, values in context.items():
+        if not (key.startswith("blok_") and isinstance(values, list)):
+            continue
+        if re.search(r"\{\{p\s+" + key + r"\s*\}\}", xml):
+            sub = tpl.new_subdoc()
+            for v in values:
+                if isinstance(v, BlockImage):
+                    sub.add_paragraph().add_run().add_picture(io.BytesIO(v.png), width=Mm(v.width_mm))
+                else:
+                    for line in v.split("\n"):
+                        sub.add_paragraph(line)
+            out[key] = sub
+            continue
+        images = [v for v in values if isinstance(v, BlockImage)]
+        texts = [v for v in values if not isinstance(v, BlockImage)]
+        if texts or not images:
+            out[key] = Listing("\n\n".join(texts))
+        else:
+            out[key] = InlineImage(tpl, io.BytesIO(images[0].png), width=Mm(images[0].width_mm))
+    return out
+
+
 def render(content: bytes, context: dict) -> bytes:
     tpl = _load(content)
+    context = _prepare(tpl, context)
     env = Environment(undefined=_Marker, autoescape=True)
     try:
         tpl.render(context, jinja_env=env, autoescape=True)

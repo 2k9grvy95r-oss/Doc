@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..docgen import TemplateInvalid, build_context, render, supplier_context
+from ..docgen import TemplateInvalid, block_context, build_context, render, supplier_context
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..models import SupplierDoc, User
@@ -67,6 +67,7 @@ def productfiche(
             json.loads(doc.overrides) if doc.overrides else {},
             lang,
         ))
+        context.update(block_context(doc.blocks, lang))
         context["version"] = str(doc.version)
     try:
         content = render(template.content, context)

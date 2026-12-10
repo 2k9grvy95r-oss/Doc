@@ -19,10 +19,12 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "pyodbc>=5.1",
     "docxtpl>=0.20",
+    "docxcompose>=1.4",
     "anthropic>=2.18",
     "openpyxl>=3.1",
     "ldap3>=2.9",
     "pypdf>=5.0",
+    "pymupdf>=1.26",
 ]
 
 [project.optional-dependencies]

@@ -38,7 +38,7 @@ class FakeAi:
                                              description_nl="Kunststoffen", description_fr="Plastiques", source="p.1")],
             checks=[RequirementCheck(requirement_id=r["id"], status="voldaan", explanation="ok", source="p.1")
                     for r in requirements],
-            questions=[] if answers else [DoubtQuestion(topic="pfas", question="Bevat het PFAS?", options=["Nee", "Ja"])],
+            questions=[] if answers else [DoubtQuestion(topic="pfas", question="Bevat het PFAS?", options=["Nee", "Ja"], file="", page=0, quote="")],
         )
 
 
