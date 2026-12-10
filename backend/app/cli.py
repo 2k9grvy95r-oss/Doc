@@ -6,6 +6,8 @@ Gebruikers tonen:
     python -m app.cli users
 Wachtwoord opnieuw instellen (en account weer actief maken):
     python -m app.cli reset-password --email nico@bedrijf.be
+Een netwerkmap in het archief zetten (eerst proberen met --proef):
+    python -m app.cli importeer "\\\\server\\share\\CMR" --soort cmr --afdeling vervoer --proef
 """
 
 import argparse
@@ -76,6 +78,26 @@ def create_admin(email: str, name: str) -> int:
     return 0
 
 
+def import_archive(args) -> int:
+    from .archive import ArchiveError
+    from .archive_import import import_folder
+
+    print(f"{'Proef: niets wordt bewaard. ' if args.proef else ''}Map {args.map} -> soort {args.soort}"
+          f"{', afdeling ' + args.afdeling if args.afdeling else ''}")
+    try:
+        r = import_folder(SessionLocal, args.map, args.soort, args.afdeling, args.koppel_map, dry_run=args.proef)
+    except ArchiveError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Nieuw: {r.new}  Nieuwe versies: {r.versions}  Al overgezet: {r.unchanged}  "
+          f"Overgeslagen: {len(r.skipped)}  Fouten: {len(r.errors)}")
+    for line in r.skipped[:50]:
+        print("  overgeslagen:", line)
+    for line in r.errors[:50]:
+        print("  FOUT:", line, file=sys.stderr)
+    return 0 if not r.errors else 2
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -85,6 +107,14 @@ def main() -> int:
     sub.add_parser("users", help="Toon alle gebruikers")
     p = sub.add_parser("reset-password", help="Stel een nieuw wachtwoord in")
     p.add_argument("--email", required=True)
+    p = sub.add_parser("importeer", help="Zet een netwerkmap in het archief (de map zelf blijft ongewijzigd)")
+    p.add_argument("map", help="Volledig pad, bv. \\\\server\\share\\CMR")
+    p.add_argument("--soort", required=True, help="foto, technische_fiche, doc, cmr, zendnota, factuur, certificaat, ander")
+    p.add_argument("--afdeling", default="", help="verkoop, aankoop, boekhouding, productieplanning, "
+                                                   "vertegenwoordigers, magazijn, vervoer, kwaliteit")
+    p.add_argument("--koppel-map", default="", help="koppel aan de naam van de eerste submap: artikel, klant, "
+                                                    "leverancier, order of zending")
+    p.add_argument("--proef", action="store_true", help="enkel tellen, niets bewaren")
     args = parser.parse_args()
     if args.cmd == "create-admin":
         return create_admin(args.email, args.name)
@@ -92,6 +122,8 @@ def main() -> int:
         return list_users()
     if args.cmd == "reset-password":
         return reset_password(args.email)
+    if args.cmd == "importeer":
+        return import_archive(args)
     return 1
 
 

@@ -101,3 +101,32 @@ def test_documents_of_a_department_are_only_for_its_members(client, user_headers
     client.put("/api/features/user", json={"user_id": uid, "feature": "afd_boekhouding", "enabled": True},
                headers=admin_headers)
     assert sorted(titles(user_headers)) == ["algemeen", "factuur"]
+
+
+def test_import_network_folder(client, session_factory, user_headers, tmp_path):
+    from app.archive_import import import_folder
+
+    src = tmp_path / "CMR"
+    (src / "Delhaize").mkdir(parents=True)
+    (src / "Colruyt").mkdir()
+    (src / "Delhaize" / "cmr 1.pdf").write_bytes(b"%PDF een")
+    (src / "Colruyt" / "cmr 2.pdf").write_bytes(b"%PDF twee")
+    (src / "Thumbs.db").write_bytes(b"x")
+    (src / "~$tijdelijk.docx").write_bytes(b"x")
+    (src / "setup.exe").write_bytes(b"MZ")
+
+    r = import_folder(session_factory, str(src), "cmr", "", link_kind="klant", dry_run=True, log=lambda *_: None)
+    assert (r.new, len(r.skipped)) == (2, 3)
+    assert client.get("/api/archive/docs", headers=user_headers).json()["total"] == 0  # proef bewaart niets
+
+    r = import_folder(session_factory, str(src), "cmr", "", link_kind="klant", log=lambda *_: None)
+    assert r.new == 2 and not r.errors
+    docs = client.get("/api/archive/docs?kind=klant&key=Delhaize", headers=user_headers).json()["items"]
+    assert [d["title"] for d in docs] == ["cmr 1"] and docs[0]["source_path"].endswith("cmr 1.pdf")
+    assert docs[0]["created_by"] == "overzetting"
+
+    # Opnieuw starten: niets dubbel; een gewijzigd bestand wordt een nieuwe versie.
+    (src / "Colruyt" / "cmr 2.pdf").write_bytes(b"%PDF twee ondertekend")
+    r = import_folder(session_factory, str(src), "cmr", "", link_kind="klant", log=lambda *_: None)
+    assert (r.new, r.versions, r.unchanged) == (0, 1, 1)
+    assert (src / "Colruyt" / "cmr 2.pdf").exists()  # bron blijft staan

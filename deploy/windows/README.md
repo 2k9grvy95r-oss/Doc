@@ -92,6 +92,25 @@ De service-account (dmcorne\it) moet in die map kunnen schrijven. Neem deze map 
 back-up, samen met de PostgreSQL-databank: de bestanden staan in de map, de gegevens
 (soort, koppelingen, versies, logboek) in de databank.
 
+Een netwerkpad mag (`ARCHIVE_DIR=\\server\share\Archief`), maar geen stationsletter zoals
+`Z:\`: de service ziet geen gekoppelde stationsletters.
+
+### Bestaande mappen overzetten
+
+Per map met één soort document. Probeer eerst met `--proef` (telt enkel, bewaart niets):
+
+```
+cd C:\Apps\doc\backend
+.\.venv\Scripts\python -m app.cli importeer "\\server\share\CMR" --soort cmr --afdeling vervoer --proef
+.\.venv\Scripts\python -m app.cli importeer "\\server\share\CMR" --soort cmr --afdeling vervoer
+```
+
+- Soorten: foto, technische_fiche, doc, cmr, zendnota, factuur, certificaat, ander.
+- `--koppel-map klant` (of artikel, leverancier, order, zending) koppelt elk bestand aan de
+  naam van zijn eerste submap, handig als er per klant een map is.
+- De netwerkmap blijft ongewijzigd. Opnieuw starten is veilig: wat al overgezet is, wordt
+  overgeslagen; een bestand dat intussen gewijzigd is, wordt een nieuwe versie.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell
