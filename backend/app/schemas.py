@@ -1,3 +1,4 @@
+from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -81,3 +82,30 @@ class ArticleDetail(ArticleSummary):
     descriptions: dict[str, str] = {}
     descriptions2: dict[str, str] = {}
     packaging: Packaging | None = None
+
+
+class ProductionOrder(BaseModel):
+    """Productieorder (odisy MnfOrdM)."""
+
+    order_num: str
+    item_num: str
+    status: str = ""
+    order_date: date | None = None
+    plan_date: date | None = None
+    plan_week: int | None = None
+    shift: str = ""
+    finish_date: date | None = None
+    plan_qty: float | None = None
+    done_qty: float | None = None
+    unit: str = ""
+    customer_order: str = ""
+    group: str = ""
+
+
+class MachineLoad(BaseModel):
+    """Geplande capaciteit per machine en dag (odisy MnfCapD)."""
+
+    day: date
+    machine: str
+    available: float = 0
+    planned: float = 0

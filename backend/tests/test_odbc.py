@@ -170,7 +170,7 @@ def test_distinct_values_are_cached(fake_pyodbc):
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 11
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 15
     fake_pyodbc.log.clear()
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
@@ -210,3 +210,18 @@ def test_article_index_and_group_names(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     assert erp.article_index() == [("A1", "SCHAL"), ("A2", "")]
     assert erp.group_names() == {"SCHAL": "Schalen", "BEK": "Bekers"}
+
+
+def test_production_reads_mnfordm_with_index(fake_pyodbc):
+    from datetime import date
+
+    from app.erp.odbc import OdbcErp
+
+    fake_pyodbc.results['FROM PUB."MnfOrdM"'] = [
+        (7001, "HY00002", "P", date(2026, 12, 1), date(2026, 12, 10), 50, "1", None, 1000.0, 250.0, "ST", 55102, 3),
+    ]
+    erp = OdbcErp("DSN=x", company="")
+    orders = erp.production_orders(date(2026, 12, 1), date(2026, 12, 31))
+    assert orders[0].order_num == "7001" and orders[0].customer_order == "55102" and orders[0].done_qty == 250
+    sql = next(q for q, _ in fake_pyodbc.log if 'FROM PUB."MnfOrdM"' in q and "DISTINCT" not in q)
+    assert '"RecCode" IN' in sql and '"MnfPlanDat" >= ?' in sql

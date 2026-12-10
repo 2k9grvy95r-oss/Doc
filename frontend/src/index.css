@@ -202,3 +202,9 @@ th.colgroup.dept { border-bottom-color: #b8e3c6; }
 .first-dept { border-left: 2px solid #e3e5e8; }
 th.vert { font-size: 12px; font-weight: 600; vertical-align: bottom; }
 @media (max-width: 1000px) { .archive.with-detail { grid-template-columns: 1fr; } .archive-detail { position: static; max-height: none; } }
+.tile.selected { border-color: #1f6feb; box-shadow: 0 0 0 1px #1f6feb inset; }
+.progress { height: 4px; background: #eef0f3; border-radius: 2px; margin-bottom: 3px; min-width: 60px; overflow: hidden; }
+.progress span { display: block; height: 100%; background: #2da44e; }
+.progress.over span { background: #cf222e; }
+tr.late td { background: #fff5f5; }
+tr.done td { color: #8c959f; }

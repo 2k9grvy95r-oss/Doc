@@ -442,3 +442,31 @@ export async function archiveFileUrl(docId: number, versionId: number): Promise<
 }
 export const downloadArchiveFile = (docId: number, v: ArchiveVersion) =>
   download(`/api/archive/docs/${docId}/versions/${v.id}/file`, v.filename)
+
+export type ProductionOrder = {
+  order_num: string
+  item_num: string
+  description: string
+  status: string
+  order_date: string | null
+  plan_date: string | null
+  plan_week: number | null
+  shift: string
+  finish_date: string | null
+  plan_qty: number | null
+  done_qty: number | null
+  unit: string
+  customer_order: string
+  group: string
+  done: boolean
+  late: boolean
+}
+export type ProductionDashboard = {
+  today: string
+  tiles: { late: number; today: number; this_week: number; finished_today: number }
+  statuses: Record<string, number>
+  orders: ProductionOrder[]
+  machines: { machine: string; weeks: Record<string, { available: number; planned: number }> }[]
+}
+export const getProductionPlanning = (days = 14) =>
+  request<ProductionDashboard>(`/api/departments/productieplanning?days=${days}`)

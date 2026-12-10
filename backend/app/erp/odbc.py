@@ -41,7 +41,8 @@ import re
 import time
 from contextlib import contextmanager
 
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging, SupplierItem, SupplierSummary
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, Packaging, ProductionOrder, SupplierItem,
+                       SupplierSummary)
 from .base import ErpError
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -60,6 +61,14 @@ def _float(value) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _date(value):
+    from datetime import date, datetime
+
+    if isinstance(value, datetime):
+        return value.date()
+    return value if isinstance(value, date) else None
 
 
 def _int(value) -> int | None:
@@ -101,6 +110,8 @@ class OdbcErp:
                   ("odisy", "Supplier", "RecCode"), ("odisy", "Supplier", "Company"),
                   ("odisy", "SuppItem", "RecCode"), ("odisy", "SuppItem", "Company"),
                   ("odisy", "GrpMst", "RecCode"), ("odisy", "GrpMst", "Company"),
+                  ("odisy", "MnfOrdM", "RecCode"), ("odisy", "MnfOrdM", "Company"),
+                  ("odisy", "MnfCapD", "RecCode"), ("odisy", "MnfCapD", "Company"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
 
     def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
@@ -373,6 +384,45 @@ class OdbcErp:
                 rows += cur.fetchall()
         texts = self._descriptions([r[2] for r in rows])
         return {_s(r[0]): _s(r[1]) or texts.get(_int(r[2]), {}).get(self._language, "") for r in rows}
+
+    def production_orders(self, date_from, date_to) -> list[ProductionOrder]:
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "MnfOrdM")
+            cur.execute(
+                f'SELECT "MnfOrdNum", "ItemNum", "MnfStat", "MnfOrdDate", "MnfPlanDat", "MnfPlanWk", "PlanShift", '
+                f'"MnfFinDate", "PlanQtyStck", "DlvQtyStck", "StockUnit", "OrdNum", "MnfGrpCde" '
+                f'FROM {self._table("MnfOrdM")} WHERE {where} AND "MnfPlanDat" >= ? AND "MnfPlanDat" <= ?',
+                *params, date_from, date_to,
+            )
+            rows = cur.fetchall()
+        return [
+            ProductionOrder(
+                order_num=_s(r[0]), item_num=_s(r[1]), status=_s(r[2]), order_date=_date(r[3]), plan_date=_date(r[4]),
+                plan_week=_int(r[5]), shift=_s(r[6]), finish_date=_date(r[7]), plan_qty=_float(r[8]),
+                done_qty=_float(r[9]), unit=_s(r[10]), customer_order="" if not _int(r[11]) else _s(r[11]),
+                group="" if r[12] is None else _s(r[12]),
+            )
+            for r in rows if _s(r[0])
+        ]
+
+    def machine_load(self, date_from, date_to) -> list[MachineLoad]:
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "MnfCapD")
+            cur.execute(
+                f'SELECT "PlanDate", "Machine", "TimeAvlb", "TimeAdmit" FROM {self._table("MnfCapD")} '
+                f'WHERE {where} AND "PlanDate" >= ? AND "PlanDate" <= ?',
+                *params, date_from, date_to,
+            )
+            rows = cur.fetchall()
+        load: dict[tuple, MachineLoad] = {}
+        for day, machine, avail, admit in rows:
+            d = _date(day)
+            if d is None or not _s(machine):
+                continue
+            m = load.setdefault((d, _s(machine)), MachineLoad(day=d, machine=_s(machine)))
+            m.available = max(m.available, _float(avail) or 0)
+            m.planned += _float(admit) or 0
+        return sorted(load.values(), key=lambda m: (m.day, m.machine))
 
     def search_articles(self, query: str, limit: int = 50) -> list[ArticleSummary]:
         """Artikels waarvan de code met de zoekterm begint eerst, daarna de rest."""

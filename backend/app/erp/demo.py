@@ -1,4 +1,5 @@
-from ..schemas import ArticleDetail, ArticleSpec, ArticleSummary, Packaging, SupplierItem, SupplierSummary
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, Packaging, ProductionOrder, SupplierItem,
+                       SupplierSummary)
 
 _ARTICLES = [
     ArticleDetail(
@@ -82,6 +83,38 @@ class DemoErp:
 
     def describe_items(self, item_nums: list[str]) -> dict[str, str]:
         return {a.item_num: a.description for a in _ARTICLES if a.item_num in item_nums}
+
+    def production_orders(self, date_from, date_to) -> list[ProductionOrder]:
+        from datetime import date, timedelta
+
+        today = date.today()
+        orders = []
+        for i, (offset, item, qty, done) in enumerate([
+            (-3, "DEMO-1001", 20000, 12000), (-1, "DEMO-2001", 5000, 5000), (0, "DEMO-1001", 30000, 0),
+            (0, "DEMO-1002", 1200, 400), (1, "DEMO-2001", 8000, 0), (2, "DEMO-1001", 25000, 0),
+            (4, "DEMO-1002", 900, 0), (8, "DEMO-1001", 40000, 0),
+        ]):
+            day = today + timedelta(days=offset)
+            if date_from <= day <= date_to:
+                orders.append(ProductionOrder(
+                    order_num=str(7000 + i), item_num=item, status="K" if done >= qty else "P", plan_date=day,
+                    plan_week=day.isocalendar().week, plan_qty=qty, done_qty=done, unit="ST",
+                    finish_date=day if done >= qty else None, customer_order=str(55100 + i) if i % 2 else "",
+                ))
+        return orders
+
+    def machine_load(self, date_from, date_to) -> list[MachineLoad]:
+        from datetime import timedelta
+
+        out = []
+        day = date_from
+        while day <= date_to:
+            if day.weekday() < 5:
+                for n, machine in enumerate(["THERMO1", "THERMO2", "SNIJ1"]):
+                    out.append(MachineLoad(day=day, machine=machine, available=16,
+                                           planned=[18, 11, 6][n] if day.weekday() % 2 == 0 else [12, 15, 4][n]))
+            day += timedelta(days=1)
+        return out
 
     def get_article(self, item_num: str) -> ArticleDetail | None:
         return next((a for a in _ARTICLES if a.item_num == item_num), None)

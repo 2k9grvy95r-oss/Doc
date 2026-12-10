@@ -1,6 +1,8 @@
 from typing import Protocol
 
-from ..schemas import ArticleDetail, ArticleSummary, SupplierItem, SupplierSummary
+from datetime import date
+
+from ..schemas import ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, SupplierItem, SupplierSummary
 
 
 class ErpError(Exception):
@@ -25,6 +27,12 @@ class ErpSource(Protocol):
     def group_names(self) -> dict[str, str]: ...
 
     def describe_items(self, item_nums: list[str]) -> dict[str, str]: ...
+
+    def production_orders(self, date_from: date, date_to: date) -> list[ProductionOrder]:
+        """Productieorders met een plandatum in deze periode."""
+        ...
+
+    def machine_load(self, date_from: date, date_to: date) -> list[MachineLoad]: ...
 
     def ping(self) -> None:
         """Gooit ErpError als het ERP niet bereikbaar is."""
