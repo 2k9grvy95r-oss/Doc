@@ -59,21 +59,23 @@ export default function Manual<T>({
     <div className="manual">
       <strong>Via Claude Desktop</strong>
       <ol>
-        <li>
-          Download {files.length > 1 ? 'de bestanden' : 'het bestand'}:{' '}
-          {files.map((f) => (
-            <button key={f.name} className="link" onClick={f.download}>
-              {f.name}
-            </button>
-          ))}
-        </li>
+        {files.length > 0 && (
+          <li>
+            Download {files.length > 1 ? 'de bestanden' : 'het bestand'}:{' '}
+            {files.map((f) => (
+              <button key={f.name} className="link" onClick={f.download}>
+                {f.name}
+              </button>
+            ))}
+          </li>
+        )}
         <li>
           <button className="secondary" onClick={copy}>
             {copied ? 'Gekopieerd ✓' : 'Kopieer de opdracht'}
           </button>
           {prompt && <textarea ref={area} className="prompt" value={prompt} readOnly />}
         </li>
-        <li>Open een nieuw gesprek in Claude Desktop, sleep de bestanden erin en plak de opdracht.</li>
+        <li>Open een nieuw gesprek in Claude Desktop{files.length > 0 ? ', sleep de bestanden erin' : ''} en plak de opdracht.</li>
         <li>
           Kopieer het volledige antwoord van Claude en plak het hier:
           <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="{ ... }" />

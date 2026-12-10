@@ -106,6 +106,22 @@ class SupplierAnalysis(_Strict):
     questions: list[DoubtQuestion]
 
 
+class BlockTranslation(_Strict):
+    text_nl: str
+    text_fr: str
+    text_en: str
+    doubt: str  # leeg, of wat de gebruiker moet nakijken
+
+
+TRANSLATE_PROMPT = """Je vertaalt een stuk uit de conformiteitsverklaring (DoC) van een leverancier van
+voedselverpakkingen. ACE Packaging neemt dit stuk op in haar eigen DoC, in het Nederlands, Frans en Engels.
+- Vertaal getrouw en vakkundig; verander geen getallen, eenheden, referenties van wetgeving of stofnamen.
+- Vervang de naam van de leverancier door "de leverancier" / "le fournisseur" / "the supplier".
+- Behoud de regelindeling (opsommingen, nummering).
+- Twijfel je over een term of is de tekst onvolledig of onleesbaar, schrijf dat kort in het Nederlands in "doubt";
+  anders laat je "doubt" leeg."""
+
+
 class AiError(Exception):
     """De AI kon het document niet verwerken."""
 
@@ -118,6 +134,8 @@ class InputFile(BaseModel):
 
 class AiClient(Protocol):
     def extract_requirements(self, file: InputFile, name_hint: str) -> RequirementList: ...
+
+    def translate_block(self, text: str, image: bytes | None = None) -> BlockTranslation: ...
 
     def analyze_supplier_doc(
         self, files: list[InputFile], requirements: list[dict], answers: list[dict], articles: list[dict]
@@ -298,6 +316,16 @@ class ClaudeAi:
         content = content_blocks(file) + [{"type": "text", "text": f"Naam volgens de gebruiker: {name_hint}"}]
         return self._run(REGULATION_PROMPT, content, RequirementList)
 
+    def translate_block(self, text: str, image: bytes | None = None) -> BlockTranslation:
+        content: list[dict] = []
+        if image and not text.strip():
+            # Scan zonder tekstlaag: de AI leest de uitsnede zelf.
+            content.append({"type": "image", "source": {
+                "type": "base64", "media_type": "image/png", "data": base64.b64encode(image).decode()}})
+            text = "(lees de tekst uit de afbeelding)"
+        content.append({"type": "text", "text": text})
+        return self._run(TRANSLATE_PROMPT, content, BlockTranslation)
+
     def analyze_supplier_doc(self, files, requirements, answers, articles) -> SupplierAnalysis:
         fields = "\n".join(f"- {k}: {v}" for k, v in FIELD_HELP.items())
         system = [
@@ -343,6 +371,13 @@ def manual_analysis_prompt(filenames: list[str], requirements: list[dict], answe
         + "\n\nAntwoorden van de gebruiker op eerdere vragen:\n"
         + (json.dumps(answers, ensure_ascii=False) if answers else "(nog geen)")
         + MANUAL_FOOTER.format(schema=json.dumps(_schema(SupplierAnalysis), ensure_ascii=False))
+    )
+
+
+def manual_translate_prompt(text: str) -> str:
+    return (
+        TRANSLATE_PROMPT + "\n\nTekst:\n" + (text.strip() or "(lees de tekst uit de bijgevoegde afbeelding)")
+        + MANUAL_FOOTER.format(schema=json.dumps(_schema(BlockTranslation), ensure_ascii=False))
     )
 
 

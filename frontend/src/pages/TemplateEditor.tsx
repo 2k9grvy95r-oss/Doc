@@ -33,13 +33,14 @@ const PRESETS: Preset[] = [
     }),
   },
   { name: 'Afbeelding', make: () => ({ id: newId(), type: 'image', image: null, width_mm: 40, style: { align: 'left' } }) },
+  { name: 'Leveranciersblok', make: () => ({ id: newId(), type: 'supplier', slot: '' }) },
   { name: 'Pagina-einde', make: () => ({ id: newId(), type: 'pagebreak' }) },
   { name: 'Witruimte', make: () => ({ id: newId(), type: 'spacer' }) },
 ]
 
 const BLOCK_NAMES: Record<api.BlockType, string> = {
   text: 'Tekst', fields: 'Tabel met velden', specs: 'Specificaties', legal: 'Wetgeving',
-  image: 'Afbeelding', pagebreak: 'Pagina-einde', spacer: 'Witruimte',
+  image: 'Afbeelding', pagebreak: 'Pagina-einde', spacer: 'Witruimte', supplier: 'Leveranciersblok',
 }
 
 const hex = (c?: string | null) => (c ? `#${c.replace('#', '')}` : undefined)
@@ -589,6 +590,13 @@ function BlockView({ b, design, lang, selected, fields, sample, onSelect, onChan
     content = <div className="tm-break">Pagina-einde · volgende pagina</div>
   } else if (b.type === 'spacer') {
     content = <div className="tm-spacer" />
+  } else if (b.type === 'supplier') {
+    content = (
+      <div className="tm-placeholder supplier">
+        Leveranciersblok: <strong>{b.slot || 'kies rechts een naam'}</strong>
+        <div className="small">Hier komt het stuk dat in het dossier onder deze naam aangeduid is.</div>
+      </div>
+    )
   } else if (b.type === 'image') {
     content = (
       <div style={{ textAlign: b.style?.align ?? 'left' }}>
@@ -728,6 +736,30 @@ type SettingsProps = {
   onError: (e: string) => void
 }
 
+function SlotPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [slots, setSlots] = useState<string[]>([])
+  useEffect(() => {
+    api.blockSlots().then(setSlots, () => setSlots([]))
+  }, [])
+  return (
+    <>
+      <label>
+        Naam van het blok
+        <input list="tm-slots" value={value} maxLength={80} onChange={(e) => onChange(e.target.value)} placeholder="bv. Wettelijke referenties" />
+        <datalist id="tm-slots">
+          {slots.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      </label>
+      <p className="muted small">
+        In een dossier duid je in de leveranciers-DoC een stuk aan en geef je het deze naam. Bij het maken van de DoC komt dat stuk
+        hier: vertaalde tekst of de uitsnede als afbeelding.
+      </p>
+    </>
+  )
+}
+
 function BlockSettings({ b, onChange, onMoveUp, onMoveDown, onDuplicate, onRemove, onError }: SettingsProps) {
   const isTable = b.type === 'fields' || b.type === 'specs' || b.type === 'legal'
   return (
@@ -762,6 +794,7 @@ function BlockSettings({ b, onChange, onMoveUp, onMoveDown, onDuplicate, onRemov
           </div>
         </>
       )}
+      {b.type === 'supplier' && <SlotPicker value={b.slot ?? ''} onChange={(slot) => onChange({ slot })} />}
       {b.type === 'specs' && (
         <>
           <label>

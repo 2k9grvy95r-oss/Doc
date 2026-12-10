@@ -111,7 +111,8 @@ class Row(BaseModel):
 
 class Block(BaseModel):
     id: str = Field(max_length=40)
-    type: Literal["text", "fields", "specs", "legal", "image", "pagebreak", "spacer"]
+    type: Literal["text", "fields", "specs", "legal", "image", "pagebreak", "spacer", "supplier"]
+    slot: str = Field("", max_length=80)  # supplier: naam van het leveranciersblok
     text: Text = {}
     style: Style = Style()
     rows: list[Row] = []  # fields; bij specs: extra rijen onder de lijst
@@ -391,6 +392,14 @@ def build_docx(design: Design, lang: str) -> bytes:
             value = "item.value_all" if b.value_mode == "all" else f"item.value_{lang}"
             _loop_table(doc, b, lang, usable, "article.specs", f"item.label_{lang}", value)
             para()
+        elif b.type == "supplier":
+            # Leveranciersblok: tekst of uitsnede die per dossier aangeduid werd.
+            from .blocks import slot_key
+
+            if not b.slot.strip():
+                raise DesignInvalid("Een leveranciersblok heeft nog geen naam")
+            # {{p }}: de hele alinea wordt vervangen door de tekst en afbeeldingen van het blok.
+            para().add_run("{{p " + slot_key(b.slot or "") + " }}")
         elif b.type == "legal":
             _loop_table(doc, b, lang, usable, "legal_references", "item.reference", "item.description")
             para()

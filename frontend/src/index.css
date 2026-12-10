@@ -133,6 +133,7 @@ main:has(> .tm) { padding: 12px 16px; }
 .tm-break { border-top: 2px dashed #8c959f; text-align: center; color: #656d76; font-size: 11px; padding-top: 2px; margin: 6px -10px; background: #f5f6f8; }
 .tm-spacer { height: 1.2em; }
 .tm-placeholder { background: #f5f6f8; color: #656d76; font-size: 12px; padding: 16px; text-align: center; border-radius: 4px; }
+.tm-placeholder.supplier { background: #fbefff; color: #6639ba; border: 1px dashed #c297ff; }
 .tm-table { width: 100%; border-collapse: collapse; margin: 2px 0 8px; font-size: inherit; }
 .tm-table td { border: 0; padding: 4px 6px; vertical-align: top; }
 .tm-table.bordered td { border: 1px solid #b9c0cc; }
@@ -255,3 +256,36 @@ code.password { font-size: 16px; background: #fff; padding: 2px 6px; border-radi
 .dl-gelost { background: #dafbe1; border-color: #9fd9ae; color: #116329; }
 .dl-no_show { background: #f5f6f8; border-color: #d8dbe0; color: #656d76; }
 .dl-geannuleerd { background: #ffebe9; color: #a40e26; }
+
+/* Documentscherm in stappen */
+.docview { display: flex; flex-direction: column; gap: 12px; }
+.docview-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 14px 20px; }
+.docview-head h2 { margin: 4px 0 2px; font-size: 18px; }
+.docview-head .grow { flex: 1; min-width: 260px; }
+.docview-status { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #e3e5e8; }
+.steps .step { background: none; color: #59636e; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 14px; font-weight: 400; }
+.steps .step.done { color: #1a7f37; }
+.steps .step.on { color: #1f2328; font-weight: 600; border-bottom-color: #1f6feb; }
+button.square { width: 40px; height: 40px; padding: 0; font-size: 18px; }
+.row.pager { gap: 8px; align-items: center; margin-left: auto; }
+.question .big { font-size: 16px; line-height: 1.5; margin: 0; }
+button.option { text-align: left; padding: 10px 14px; }
+.marker { position: relative; margin-top: 8px; user-select: none; cursor: crosshair; touch-action: none; border: 1px solid #e3e5e8; }
+.marker img { display: block; width: 100%; margin: 0; pointer-events: none; }
+.marker-loading { padding: 80px 0; text-align: center; }
+.mark { position: absolute; border: 2px solid #8250df; box-sizing: border-box; cursor: pointer; }
+.mark.on { background: rgba(9, 105, 218, 0.08); border-width: 3px; }
+.mark span { position: absolute; top: -18px; left: -2px; color: #fff; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
+.mark.draft { border: 2px dashed #bf3989; background: rgba(191, 57, 137, 0.08); cursor: crosshair; }
+.mark.draft span { background: #bf3989; }
+.newblock { border: 2px solid #bf3989; }
+fieldset.plain { border: 0; padding: 0; margin: 0; gap: 4px; }
+fieldset.plain legend { font-weight: 600; margin-bottom: 4px; }
+.blockcard { border-left: 4px solid #8250df; padding: 12px 16px; gap: 10px; }
+.blockcard-head { display: flex; gap: 8px; align-items: center; background: none; color: inherit; border: 0; padding: 0; text-align: left; flex-wrap: wrap; font-weight: 400; }
+.blockcard .dot { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.blockimg { max-width: 100%; border: 1px solid #e3e5e8; }
+pre.original { white-space: pre-wrap; font-size: 12px; background: #f5f6f8; padding: 8px; border-radius: 6px; }
+.warning { background: #fff8c5; color: #7d4e00; padding: 8px 10px; border-radius: 6px; margin: 0; }
+button.link.danger { border: 0; background: none; }
