@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     erp_spec_group_type: str = "E-SHOP"
     # Eenheid in ItemUnit die als verpakking op de DoC komt.
     erp_package_unit: str = "VERP"
+    # Planning Tunis: productieorders van dit type (MnfType, leeg = alle) die nog niet in deze fase staan.
+    erp_mnf_type: str = "TN"
+    erp_mnf_closed_status: str = "70"
 
     # Aanmelden met het Windows-account (Active Directory via LDAP). Leeg = uit.
     ad_server: str = ""  # bv. ldaps://dc01.dmcorne.local of ldap://dmcorne.local

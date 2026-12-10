@@ -102,6 +102,27 @@ class ProductionOrder(BaseModel):
     group: str = ""
 
 
+class OrderComponent(BaseModel):
+    """Grondstof van een productieorder (odisy MnfOrdC), bv. papier GR... of film."""
+
+    item_num: str
+    quantity: float | None = None
+    unit: str = ""
+
+
+class OpenProductionOrder(ProductionOrder):
+    """Open productieorder met klantorder en grondstoffen (voor de planning Tunis)."""
+
+    mnf_type: str = ""
+    order_line: int | None = None
+    customer_num: str = ""
+    customer_name: str = ""
+    received_date: date | None = None
+    delivery_date: date | None = None
+    delivery_qty: float | None = None
+    components: list[OrderComponent] = []
+
+
 class MachineLoad(BaseModel):
     """Geplande capaciteit per machine en dag (odisy MnfCapD)."""
 
@@ -109,3 +130,18 @@ class MachineLoad(BaseModel):
     machine: str
     available: float = 0
     planned: float = 0
+
+
+class PurchaseLine(BaseModel):
+    """Open aankooporderlijn (odisy PoDtl), bv. papier besteld bij Pöls of Mondi."""
+
+    po_num: str
+    line: int | None = None
+    supplier_num: str = ""
+    supplier_name: str = ""
+    item_num: str
+    quantity: float | None = None
+    delivered: float | None = None
+    unit: str = ""
+    po_date: date | None = None
+    delivery_date: date | None = None

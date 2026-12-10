@@ -14,6 +14,17 @@ Fase 1 (fundament):
 
 Nog te doen: regelgeving, leveranciers-DoC's met AI-controle, templates en generatie van de DoC.
 
+### Productieplanning Tunis
+
+Vervangt de planning-Excel. Tabbladen: Orders (POT), Camions (paklijst, Excel-export), Papier & film, Machines,
+Productieregistratie en Overzicht Adequat. Zichtbaar voor wie in Beheer > Functies de afdeling Productieplanning heeft.
+
+- Uit Adequat (alleen lezen): open productieorders (MnfOrdM van type `ERP_MNF_TYPE`, fase niet `ERP_MNF_CLOSED_STATUS`),
+  klantorder en klant (OrdMst, OrdDtl, CustMst), papier en film per order (MnfOrdC), open aankooporders (PoDtl, PoMst).
+- In de app: in productie, bij de meisjes, klaar, urgent, opmerking, laatste vertrek, machine en volgorde per POT;
+  camions en paklijsten; papierstock in Tunis en zendingen onderweg; machines, artikelfiche productie en runs.
+  Elke wijziging wordt bewaard met naam en tijdstip.
+
 ## Opbouw
 
 | Map | Inhoud |

@@ -40,10 +40,13 @@ VERP, met het aantal stuks (Nico, 8/12/2026; instelling ERP_PACKAGE_UNIT).
 import re
 import time
 from contextlib import contextmanager
+from datetime import date
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, Packaging, ProductionOrder, SupplierItem,
-                       SupplierSummary)
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent,
+                       Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError
+
+_MAXDATE = date.max
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -90,6 +93,8 @@ class OdbcErp:
         language: str = "N",
         spec_group_type: str = "E-SHOP",
         package_unit: str = "VERP",
+        mnf_type: str = "TN",
+        mnf_closed_status: str = "70",
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -102,6 +107,8 @@ class OdbcErp:
         self._language = language
         self._spec_group_type = spec_group_type
         self._package_unit = package_unit.strip().upper()
+        self._mnf_type = mnf_type.strip()
+        self._mnf_closed = mnf_closed_status.strip()
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
 
     DISTINCT_TTL_SECONDS = 3600
@@ -404,6 +411,85 @@ class OdbcErp:
             )
             for r in rows if _s(r[0])
         ]
+
+    def _rows_in(self, cur, table: str, cols: str, key: str, values: list, extra: str = "", extra_params=()) -> list:
+        """SELECT met de indexfilter en key IN (...) in stukken van 200."""
+        where, params = self._index_filter(cur, table)
+        rows: list = []
+        values = sorted(set(values))
+        for start in range(0, len(values), 200):
+            in_sql, in_params = self._in(key, values[start:start + 200])
+            cur.execute(f'SELECT {cols} FROM {self._table(table)} WHERE {where} AND {in_sql}{extra}',
+                        *params, *in_params, *extra_params)
+            rows += cur.fetchall()
+        return rows
+
+    def open_production_orders(self) -> list[OpenProductionOrder]:
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "MnfOrdM")
+            sql = (f'SELECT "MnfOrdNum", "ItemNum", "MnfStat", "MnfOrdDate", "MnfPlanDat", "MnfPlanWk", "PlanShift", '
+                   f'"MnfFinDate", "PlanQtyStck", "DlvQtyStck", "StockUnit", "OrdNum", "MnfGrpCde", "MnfType", "Ordline" '
+                   f'FROM {self._table("MnfOrdM")} WHERE {where}')
+            if self._mnf_closed:
+                sql += ' AND "MnfStat" <> ?'
+                params.append(self._mnf_closed)
+            if self._mnf_type:
+                sql += ' AND "MnfType" = ?'
+                params.append(self._mnf_type)
+            cur.execute(sql, *params)
+            orders = [
+                OpenProductionOrder(
+                    order_num=_s(r[0]), item_num=_s(r[1]), status=_s(r[2]), order_date=_date(r[3]),
+                    plan_date=_date(r[4]), plan_week=_int(r[5]), shift=_s(r[6]), finish_date=_date(r[7]),
+                    plan_qty=_float(r[8]), done_qty=_float(r[9]), unit=_s(r[10]),
+                    customer_order="" if not _int(r[11]) else _s(r[11]), group="" if r[12] is None else _s(r[12]),
+                    mnf_type=_s(r[13]), order_line=_int(r[14]),
+                )
+                for r in cur.fetchall() if _s(r[0])
+            ]
+            if not orders:
+                return []
+            cust_orders = [int(o.customer_order) for o in orders if o.customer_order]
+            heads = {_s(r[0]): (_s(r[1]), _date(r[2])) for r in
+                     self._rows_in(cur, "OrdMst", '"OrdNum", "CustNum", "Orddate"', "OrdNum", cust_orders)}
+            lines = {(_s(r[0]), _int(r[1])): (_date(r[2]) or _date(r[3]), _float(r[4])) for r in
+                     self._rows_in(cur, "OrdDtl", '"OrdNum", "Ordline", "ConfDlvDat", "ReqDlvDat", "OrdQtyStck"',
+                                   "OrdNum", cust_orders)}
+            cust_nums = [int(c) for c, _ in heads.values() if c.isdigit()]
+            names = {_s(r[0]): _s(r[1]) for r in self._rows_in(cur, "CustMst", '"CustNum", "Name"', "CustNum", cust_nums)}
+            comps: dict[str, list[OrderComponent]] = {}
+            for r in self._rows_in(cur, "MnfOrdC", '"MnfOrdNum", "ItemNum", "TotQtyStck", "StockUnit"', "MnfOrdNum",
+                                   [int(o.order_num) for o in orders if o.order_num.isdigit()]):
+                if _s(r[1]):
+                    comps.setdefault(_s(r[0]), []).append(OrderComponent(item_num=_s(r[1]), quantity=_float(r[2]),
+                                                                         unit=_s(r[3])))
+        for o in orders:
+            cust, received = heads.get(o.customer_order, ("", None))
+            o.customer_num, o.received_date = cust, received
+            o.customer_name = names.get(cust, "")
+            o.delivery_date, o.delivery_qty = lines.get((o.customer_order, o.order_line), (None, None))
+            o.components = comps.get(o.order_num, [])
+        return orders
+
+    def open_purchase_lines(self, item_nums: list[str]) -> list[PurchaseLine]:
+        if not item_nums:
+            return []
+        with self._cursor() as cur:
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoNum", "PoLine", "SupplNum", "ItemNum", "PoQtyStck", "DelvQtyStck", "StockUnit", '
+                '"PoDate", "ConfDlvDat", "ReqDlvDat"', "ItemNum", item_nums)
+            lines = [
+                PurchaseLine(po_num=_s(r[0]), line=_int(r[1]), supplier_num=_s(r[2]), item_num=_s(r[3]),
+                             quantity=_float(r[4]), delivered=_float(r[5]), unit=_s(r[6]), po_date=_date(r[7]),
+                             delivery_date=_date(r[8]) or _date(r[9]))
+                for r in rows if (_float(r[4]) or 0) > (_float(r[5]) or 0)
+            ]
+            if lines:
+                names = {_s(r[0]): _s(r[1]) for r in self._rows_in(
+                    cur, "PoMst", '"PoNum", "SupplName"', "PoNum", [int(x.po_num) for x in lines if x.po_num.isdigit()])}
+                for x in lines:
+                    x.supplier_name = names.get(x.po_num, "")
+        return sorted(lines, key=lambda x: (x.item_num, x.delivery_date or x.po_date or _MAXDATE))
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         with self._cursor() as cur:

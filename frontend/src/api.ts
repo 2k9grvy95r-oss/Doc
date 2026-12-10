@@ -470,3 +470,194 @@ export type ProductionDashboard = {
 }
 export const getProductionPlanning = (days = 14) =>
   request<ProductionDashboard>(`/api/departments/productieplanning?days=${days}`)
+
+// ---------- Planning Tunis ----------
+
+export type PlanEntry = {
+  in_production: number | null
+  at_girls: number | null
+  ready: number | null
+  urgent: boolean
+  remark: string
+  latest_departure: string | null
+  machine: string
+  sequence: number | null
+  updated_by: string
+  updated_at: string | null
+}
+export type PlanOrder = Omit<ProductionOrder, 'description' | 'done' | 'late'> & {
+  description: string
+  mnf_type: string
+  customer_num: string
+  customer_name: string
+  received_date: string | null
+  delivery_date: string | null
+  delivery_qty: number | null
+  components: { item_num: string; quantity: number | null; unit: string }[]
+  entry: PlanEntry
+  machine: string
+  trucks: { truck_id: number; number: string; status: string; pieces: number; departure: string | null }[]
+  travelling: number
+  to_make: number
+  pieces_per_shift: number | null
+  shifts_needed: number | null
+  pieces_per_pallet: number | null
+}
+export type PlanOrders = {
+  loaded_at: string
+  tiles: { open: number; urgent: number; at_girls: number; ready: number; travelling: number }
+  orders: PlanOrder[]
+  trucks: { id: number; number: string; status: string }[]
+}
+export type PlanChange = { order_num: string; truck_id: number | null; field: string; old: string; new: string; user: string; at: string }
+export const getPlanOrders = (refresh = false) => request<PlanOrders>(`/api/planning/orders${refresh ? '?refresh=true' : ''}`)
+export const savePlanEntry = (orderNum: string, patch: Partial<PlanEntry>) =>
+  request<PlanEntry>(`/api/planning/orders/${encodeURIComponent(orderNum)}`, json('PUT', patch))
+export const getPlanHistory = (q: { order_num?: string; truck_id?: number }) =>
+  request<PlanChange[]>(`/api/planning/history?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`)
+
+export type TruckLine = {
+  id?: number
+  order_num: string
+  item_num: string
+  description: string
+  pallets: number | null
+  boxes_per_pallet: number | null
+  box_format: string
+  layers: number | null
+  pieces_per_box: number | null
+  weight_per_box: number | null
+  pallet_ids: string
+  remark: string
+  boxes?: number
+  pieces?: number
+  weight?: number
+}
+export type TruckTotals = { pallets: number; boxes: number; pieces: number; weight: number }
+export type Truck = {
+  id: number
+  number: string
+  plate: string
+  departure: string | null
+  status: string
+  remark: string
+  created_by: string
+  totals: TruckTotals
+  lines?: TruckLine[]
+}
+export const listTrucks = () => request<{ statuses: string[]; trucks: Truck[] }>('/api/planning/trucks')
+export const getTruck = (id: number) => request<Truck>(`/api/planning/trucks/${id}`)
+export const createTruck = (t: Partial<Truck>) => request<Truck>('/api/planning/trucks', json('POST', t))
+export const updateTruck = (id: number, t: Partial<Truck>) => request<Truck>(`/api/planning/trucks/${id}`, json('PATCH', t))
+export const deleteTruck = (id: number) => send(`/api/planning/trucks/${id}`, { method: 'DELETE' })
+export const saveTruckLines = (id: number, lines: TruckLine[]) => request<Truck>(`/api/planning/trucks/${id}/lines`, json('PUT', lines))
+export const downloadTruckXlsx = (t: Truck) => download(`/api/planning/trucks/${t.id}/xlsx`, `Paklijst camion ${t.number}.xlsx`)
+
+export type PaperRow = {
+  item_num: string
+  description: string
+  need: number
+  stock_kg: number | null
+  rolls: number | null
+  width_cm: number | null
+  grammage: number | null
+  remark: string
+  updated_by: string
+  updated_at: string | null
+  en_route: number
+  ordered: number
+  to_send: number
+  short: number
+  orders: string[]
+}
+export type PaperShipment = {
+  id: number
+  item_num: string
+  description: string
+  kg: number
+  carrier: string
+  sent: string | null
+  eta: string | null
+  arrived: boolean
+  created_by: string
+}
+export type PurchaseLine = {
+  po_num: string
+  line: number | null
+  supplier_name: string
+  item_num: string
+  quantity: number | null
+  delivered: number | null
+  unit: string
+  po_date: string | null
+  delivery_date: string | null
+}
+export const getPaper = (refresh = false) =>
+  request<{ rows: PaperRow[]; shipments: PaperShipment[]; purchases: PurchaseLine[] }>(`/api/planning/paper${refresh ? '?refresh=true' : ''}`)
+export const savePaperStock = (item: string, patch: Partial<PaperRow>) =>
+  request(`/api/planning/paper/${encodeURIComponent(item)}`, json('PUT', patch))
+export const addShipment = (s: Partial<PaperShipment>) => request<PaperShipment>('/api/planning/paper/shipments', json('POST', s))
+export const updateShipment = (id: number, s: Partial<PaperShipment>) =>
+  request<PaperShipment>(`/api/planning/paper/shipments/${id}`, json('PATCH', s))
+export const deleteShipment = (id: number) => send(`/api/planning/paper/shipments/${id}`, { method: 'DELETE' })
+
+export type QueueItem = {
+  order_num: string
+  item_num: string
+  description: string
+  customer_name: string
+  delivery_date: string | null
+  to_make: number
+  pieces_per_shift: number | null
+  shifts_needed: number | null
+  sequence: number | null
+  urgent: boolean
+  latest_departure: string | null
+  machine?: string
+}
+export type MachineQueue = { code: string; name: string; active: boolean; queue: QueueItem[]; shifts: number }
+export const getMachines = () => request<{ machines: MachineQueue[]; unassigned: QueueItem[] }>('/api/planning/machines')
+export const addMachine = (code: string, name: string) => request('/api/planning/machines', json('POST', { code, name }))
+export const updateMachine = (code: string, patch: { name?: string; active?: boolean }) =>
+  request(`/api/planning/machines/${encodeURIComponent(code)}`, json('PATCH', patch))
+
+export type ArticleProduction = {
+  item_num: string
+  machine: string
+  glue1: string
+  glue2: string
+  bottom_glue: string
+  pieces_per_shift: number | null
+  pieces_per_pallet: number | null
+  remark: string
+  updated_by: string
+  updated_at: string | null
+  avg_per_shift: number | null
+}
+export const listArticleProduction = () => request<ArticleProduction[]>('/api/planning/articles')
+export const saveArticleProduction = (item: string, patch: Partial<ArticleProduction>) =>
+  request<ArticleProduction>(`/api/planning/articles/${encodeURIComponent(item)}`, json('PUT', patch))
+
+export type ProductionRun = {
+  id: number
+  machine: string
+  item_num: string
+  order_num: string
+  day: string
+  quantity: number
+  hours: number | null
+  waste_kg: number | null
+  hot_glue: string
+  soft_glue: string
+  bottom_glue: string
+  paraffin: string
+  film: string
+  paper: string
+  remark: string
+  created_by: string
+  per_shift: number | null
+}
+export const listRuns = (q: { machine?: string; item_num?: string } = {}) =>
+  request<ProductionRun[]>(`/api/planning/runs?${new URLSearchParams(q as Record<string, string>)}`)
+export const addRun = (r: Partial<ProductionRun>) => request<ProductionRun>('/api/planning/runs', json('POST', r))
+export const deleteRun = (id: number) => send(`/api/planning/runs/${id}`, { method: 'DELETE' })

@@ -1,4 +1,4 @@
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, Packaging, ProductionOrder, SupplierItem,
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, ProductionOrder, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -102,6 +102,41 @@ class DemoErp:
                     finish_date=day if done >= qty else None, customer_order=str(55100 + i) if i % 2 else "",
                 ))
         return orders
+
+    def open_production_orders(self) -> list[OpenProductionOrder]:
+        from datetime import date, timedelta
+
+        today = date.today()
+        rows = [
+            ("32915", "DEMO-1001", "50", 810000, 378000, "CROU 7w", -204, 0, ["GR00262", "GR00024"]),
+            ("32237", "DEMO-1001", "50", 900000, 330000, "Pitmann", -179, 14, ["GR01962", "GR00025"]),
+            ("32908", "DEMO-1002", "40", 200000, 0, "LL", -69, 29, ["GR01962"]),
+            ("32989", "DEMO-2001", "50", 1008000, 612000, "Crelem", -83, 36, ["GR01920", "GR00021"]),
+            ("33107", "DEMO-1002", "40", 60000, 0, "Bakkerij Peeters", -10, 7, ["GR01501"]),
+        ]
+        out = []
+        for i, (num, item, stat, qty, done, cust, rec, dlv, comps) in enumerate(rows):
+            out.append(OpenProductionOrder(
+                order_num=num, item_num=item, status=stat, order_date=today + timedelta(days=rec + 2),
+                plan_date=today + timedelta(days=dlv - 10), plan_qty=qty, done_qty=done, unit="ST", mnf_type="TN",
+                customer_order=str(55200 + i), order_line=1, customer_num=str(1000 + i), customer_name=cust,
+                received_date=today + timedelta(days=rec), delivery_date=today + timedelta(days=dlv), delivery_qty=qty,
+                components=[OrderComponent(item_num=c, quantity=qty / 1000 * (8 if c < "GR01" else 3), unit="KG")
+                            for c in comps],
+            ))
+        return out
+
+    def open_purchase_lines(self, item_nums: list[str]) -> list[PurchaseLine]:
+        from datetime import date, timedelta
+
+        today = date.today()
+        lines = [PurchaseLine(po_num="90080", line=1, supplier_name="Pöls", item_num="GR01962", quantity=10000,
+                              delivered=0, unit="KG", po_date=today - timedelta(days=12),
+                              delivery_date=today + timedelta(days=9)),
+                 PurchaseLine(po_num="90081", line=1, supplier_name="Mondi", item_num="GR00262", quantity=4000,
+                              delivered=0, unit="KG", po_date=today - timedelta(days=5),
+                              delivery_date=today + timedelta(days=20))]
+        return [x for x in lines if x.item_num in item_nums]
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         from datetime import timedelta

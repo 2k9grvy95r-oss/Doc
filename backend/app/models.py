@@ -274,3 +274,154 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(30))
     detail: Mapped[str] = mapped_column(Text, default="")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class PlanEntry(Base):
+    """Wat Tunis per productieorder (POT) invult; de rest komt uit het ERP."""
+
+    __tablename__ = "plan_entries"
+
+    order_num: Mapped[str] = mapped_column(String(20), primary_key=True)
+    in_production: Mapped[float | None] = mapped_column(nullable=True)
+    at_girls: Mapped[float | None] = mapped_column(nullable=True)
+    ready: Mapped[float | None] = mapped_column(nullable=True)
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False)
+    remark: Mapped[str] = mapped_column(Text, default="")
+    latest_departure: Mapped[date | None] = mapped_column(Date, nullable=True)
+    machine: Mapped[str] = mapped_column(String(30), default="")
+    sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PlanChange(Base):
+    """Geschiedenis: wie wijzigde wat aan de planning."""
+
+    __tablename__ = "plan_changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_num: Mapped[str] = mapped_column(String(20), index=True, default="")
+    truck_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    field: Mapped[str] = mapped_column(String(50))
+    old: Mapped[str] = mapped_column(Text, default="")
+    new: Mapped[str] = mapped_column(Text, default="")
+    user: Mapped[str] = mapped_column(String(255))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class Truck(Base):
+    """Camion van Tunis naar Diest met zijn paklijst."""
+
+    __tablename__ = "trucks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), index=True)
+    plate: Mapped[str] = mapped_column(String(30), default="")
+    departure: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="gepland")  # gepland, vertrokken, aangekomen
+    remark: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    lines: Mapped[list["TruckLine"]] = relationship(back_populates="truck", cascade="all, delete-orphan",
+                                                    order_by="TruckLine.position")
+
+
+class TruckLine(Base):
+    __tablename__ = "truck_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    truck_id: Mapped[int] = mapped_column(ForeignKey("trucks.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    order_num: Mapped[str] = mapped_column(String(20), index=True, default="")
+    item_num: Mapped[str] = mapped_column(String(30), default="")
+    description: Mapped[str] = mapped_column(String(255), default="")
+    pallets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    boxes_per_pallet: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    box_format: Mapped[str] = mapped_column(String(50), default="")
+    layers: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pieces_per_box: Mapped[float | None] = mapped_column(nullable=True)
+    weight_per_box: Mapped[float | None] = mapped_column(nullable=True)
+    pallet_ids: Mapped[str] = mapped_column(Text, default="")
+    remark: Mapped[str] = mapped_column(String(255), default="")
+    truck: Mapped[Truck] = relationship(back_populates="lines")
+
+
+class PaperStock(Base):
+    """Papier- en filmvoorraad in Tunis per GR-code (vroeger "stock Ridha")."""
+
+    __tablename__ = "paper_stock"
+
+    item_num: Mapped[str] = mapped_column(String(30), primary_key=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    width_cm: Mapped[float | None] = mapped_column(nullable=True)
+    grammage: Mapped[float | None] = mapped_column(nullable=True)
+    rolls: Mapped[float | None] = mapped_column(nullable=True)
+    stock_kg: Mapped[float | None] = mapped_column(nullable=True)
+    remark: Mapped[str] = mapped_column(String(255), default="")
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PaperShipment(Base):
+    """Papier of film onderweg naar Tunis (vroeger blad "Wesly")."""
+
+    __tablename__ = "paper_shipments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_num: Mapped[str] = mapped_column(String(30), index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    kg: Mapped[float] = mapped_column(default=0)
+    carrier: Mapped[str] = mapped_column(String(100), default="")
+    sent: Mapped[date | None] = mapped_column(Date, nullable=True)
+    eta: Mapped[date | None] = mapped_column(Date, nullable=True)
+    arrived: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+
+
+class Machine(Base):
+    __tablename__ = "machines"
+
+    code: Mapped[str] = mapped_column(String(30), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ArticleProduction(Base):
+    """Productiegegevens per artikel (vroeger "Ideal machine" en pcs/équipe)."""
+
+    __tablename__ = "article_production"
+
+    item_num: Mapped[str] = mapped_column(String(30), primary_key=True)
+    machine: Mapped[str] = mapped_column(String(30), default="")
+    glue1: Mapped[str] = mapped_column(String(50), default="")
+    glue2: Mapped[str] = mapped_column(String(50), default="")
+    bottom_glue: Mapped[str] = mapped_column(String(50), default="")
+    pieces_per_shift: Mapped[float | None] = mapped_column(nullable=True)
+    pieces_per_pallet: Mapped[float | None] = mapped_column(nullable=True)
+    remark: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ProductionRun(Base):
+    """Registratie van een productierun (vroeger "renseignement sur les échantillons")."""
+
+    __tablename__ = "production_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine: Mapped[str] = mapped_column(String(30), index=True)
+    item_num: Mapped[str] = mapped_column(String(30), index=True)
+    order_num: Mapped[str] = mapped_column(String(20), index=True, default="")
+    day: Mapped[date] = mapped_column(Date, index=True)
+    quantity: Mapped[float] = mapped_column(default=0)
+    hours: Mapped[float | None] = mapped_column(nullable=True)
+    waste_kg: Mapped[float | None] = mapped_column(nullable=True)
+    hot_glue: Mapped[str] = mapped_column(String(50), default="")
+    soft_glue: Mapped[str] = mapped_column(String(50), default="")
+    bottom_glue: Mapped[str] = mapped_column(String(50), default="")
+    paraffin: Mapped[str] = mapped_column(String(100), default="")
+    film: Mapped[str] = mapped_column(String(100), default="")
+    paper: Mapped[str] = mapped_column(String(100), default="")
+    remark: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

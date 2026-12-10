@@ -225,3 +225,38 @@ def test_production_reads_mnfordm_with_index(fake_pyodbc):
     assert orders[0].order_num == "7001" and orders[0].customer_order == "55102" and orders[0].done_qty == 250
     sql = next(q for q, _ in fake_pyodbc.log if 'FROM PUB."MnfOrdM"' in q and "DISTINCT" not in q)
     assert '"RecCode" IN' in sql and '"MnfPlanDat" >= ?' in sql
+
+
+def test_open_production_orders_join_customer_order_and_components(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."MnfOrdM"'] = [
+        (32908, "ZP08160", "40", date(2026, 10, 2), date(2026, 12, 20), 51, "", None, 200000.0, 0.0, "ST", 55102, 3,
+         "TN", 1),
+    ]
+    fake_pyodbc.results['FROM PUB."OrdMst"'] = [(55102, 1234, date(2026, 10, 1))]
+    fake_pyodbc.results['FROM PUB."OrdDtl"'] = [(55102, 1, None, date(2027, 1, 8), 200000.0)]
+    fake_pyodbc.results['FROM PUB."CustMst"'] = [(1234, "LL")]
+    fake_pyodbc.results['FROM PUB."MnfOrdC"'] = [(32908, "GR01962", 1800.0, "KG"), (32908, "", 1.0, "ST")]
+    erp = OdbcErp("DSN=x", company="", mnf_type="TN", mnf_closed_status="70")
+    [o] = erp.open_production_orders()
+    assert (o.order_num, o.customer_name, o.received_date, o.delivery_date) == ("32908", "LL", date(2026, 10, 1),
+                                                                                  date(2027, 1, 8))
+    assert [c.item_num for c in o.components] == ["GR01962"]
+    sql, params = next((q, p) for q, p in fake_pyodbc.log if 'FROM PUB."MnfOrdM"' in q and "DISTINCT" not in q)
+    assert '"RecCode" IN' in sql and '"MnfStat" <> ?' in sql and '"MnfType" = ?' in sql
+    assert params[-2:] == ("70", "TN")
+
+
+def test_open_purchase_lines_only_undelivered(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."PoDtl"'] = [
+        (90080, 1, 77, "GR01962", 10000.0, 0.0, "KG", date(2026, 12, 1), None, date(2026, 12, 20)),
+        (90079, 1, 77, "GR01962", 5000.0, 5000.0, "KG", date(2026, 11, 1), None, None),
+    ]
+    fake_pyodbc.results['FROM PUB."PoMst"'] = [(90080, "Pöls")]
+    erp = OdbcErp("DSN=x", company="")
+    [line] = erp.open_purchase_lines(["GR01962"])
+    assert line.po_num == "90080" and line.supplier_name == "Pöls" and line.delivery_date == date(2026, 12, 20)
+    assert erp.open_purchase_lines([]) == []

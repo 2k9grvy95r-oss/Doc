@@ -26,6 +26,8 @@ def get_erp() -> ErpSource:
             language=settings.erp_language,
             spec_group_type=settings.erp_spec_group_type,
             package_unit=settings.erp_package_unit,
+            mnf_type=settings.erp_mnf_type,
+            mnf_closed_status=settings.erp_mnf_closed_status,
         )
     return DemoErp()
 

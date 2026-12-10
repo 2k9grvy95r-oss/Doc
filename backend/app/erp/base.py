@@ -2,7 +2,7 @@ from typing import Protocol
 
 from datetime import date
 
-from ..schemas import ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, SupplierItem, SupplierSummary
+from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, SupplierItem, SupplierSummary
 
 
 class ErpError(Exception):
@@ -30,6 +30,14 @@ class ErpSource(Protocol):
 
     def production_orders(self, date_from: date, date_to: date) -> list[ProductionOrder]:
         """Productieorders met een plandatum in deze periode."""
+        ...
+
+    def open_production_orders(self) -> list[OpenProductionOrder]:
+        """Alle productieorders die nog niet afgesloten zijn, met klantorder en grondstoffen."""
+        ...
+
+    def open_purchase_lines(self, item_nums: list[str]) -> list[PurchaseLine]:
+        """Aankooporderlijnen voor deze artikels die nog niet volledig geleverd zijn."""
         ...
 
     def machine_load(self, date_from: date, date_to: date) -> list[MachineLoad]: ...
