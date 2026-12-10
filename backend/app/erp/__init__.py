@@ -28,6 +28,8 @@ def get_erp() -> ErpSource:
             package_unit=settings.erp_package_unit,
             mnf_type=settings.erp_mnf_type,
             mnf_closed_status=settings.erp_mnf_closed_status,
+            po_closed_statuses=settings.erp_po_closed_statuses,
+            po_lookback_days=settings.erp_po_lookback_days,
         )
     return DemoErp()
 

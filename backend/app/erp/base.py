@@ -2,7 +2,7 @@ from typing import Protocol
 
 from datetime import date
 
-from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, SupplierItem, SupplierSummary
+from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
 
 
 class ErpError(Exception):
@@ -38,6 +38,10 @@ class ErpSource(Protocol):
 
     def open_purchase_lines(self, item_nums: list[str]) -> list[PurchaseLine]:
         """Aankooporderlijnen voor deze artikels die nog niet volledig geleverd zijn."""
+        ...
+
+    def open_purchase_orders(self, supplier_num: str) -> list[PurchaseOrder]:
+        """Bestelbonnen aan deze leverancier met lijnen die nog niet volledig geleverd zijn."""
         ...
 
     def machine_load(self, date_from: date, date_to: date) -> list[MachineLoad]: ...

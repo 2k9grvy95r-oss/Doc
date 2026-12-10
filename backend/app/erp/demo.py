@@ -1,4 +1,4 @@
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, ProductionOrder, SupplierItem,
+from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, ProductionOrder, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -137,6 +137,33 @@ class DemoErp:
                               delivered=0, unit="KG", po_date=today - timedelta(days=5),
                               delivery_date=today + timedelta(days=20))]
         return [x for x in lines if x.item_num in item_nums]
+
+    def open_purchase_orders(self, supplier_num: str) -> list[PurchaseOrder]:
+        from datetime import date, timedelta
+
+        today = date.today()
+        orders = {
+            "1001": [
+                PurchaseOrder(po_num="4500231", po_date=today - timedelta(days=20), delivery_date=today + timedelta(days=5),
+                              lines=[PurchaseOrderLine(line=1, item_num="DEMO-1001", description="PP bakje 500 ml transparant",
+                                                       quantity=120000, delivered=0, unit="ST",
+                                                       delivery_date=today + timedelta(days=5)),
+                                     PurchaseOrderLine(line=2, item_num="DEMO-1002", description="PET folie 40 micron",
+                                                       quantity=8000, delivered=2000, unit="M2",
+                                                       delivery_date=today + timedelta(days=5))]),
+                PurchaseOrder(po_num="4500244", po_date=today - timedelta(days=8), delivery_date=today + timedelta(days=12),
+                              lines=[PurchaseOrderLine(line=1, item_num="DEMO-1001", description="PP bakje 500 ml transparant",
+                                                       quantity=60000, delivered=0, unit="ST",
+                                                       delivery_date=today + timedelta(days=12))]),
+            ],
+            "1002": [
+                PurchaseOrder(po_num="4500250", po_date=today - timedelta(days=3), delivery_date=today + timedelta(days=7),
+                              lines=[PurchaseOrderLine(line=1, item_num="DEMO-2001", description="Kartonnen doos 40x30x20",
+                                                       quantity=5000, delivered=0, unit="ST",
+                                                       delivery_date=today + timedelta(days=7))]),
+            ],
+        }
+        return orders.get(supplier_num, [])
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         from datetime import timedelta

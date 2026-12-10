@@ -145,3 +145,22 @@ class PurchaseLine(BaseModel):
     unit: str = ""
     po_date: date | None = None
     delivery_date: date | None = None
+
+
+class PurchaseOrderLine(BaseModel):
+    line: int | None = None
+    item_num: str = ""
+    description: str = ""
+    quantity: float | None = None
+    delivered: float | None = None
+    unit: str = ""
+    delivery_date: date | None = None
+
+
+class PurchaseOrder(BaseModel):
+    """Open bestelbon van ACE aan een leverancier (odisy PoMst + open PoDtl-lijnen)."""
+
+    po_num: str
+    po_date: date | None = None
+    delivery_date: date | None = None
+    lines: list[PurchaseOrderLine] = []

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .erp import get_erp
-from .routes import archive, articles, auth, dashboard, departments, dossiers, features, health, planning, regulations, templates, users
+from .routes import archive, articles, auth, dashboard, deliveries, departments, dossiers, features, health, planning, regulations, templates, users
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("docapp")
@@ -49,6 +49,8 @@ app.include_router(archive.router)
 app.include_router(departments.router)
 app.include_router(planning.router)
 app.include_router(features.router)
+app.include_router(deliveries.planning)
+app.include_router(deliveries.portal)
 
 # De gebouwde frontend (frontend/dist) wordt naar app/static gekopieerd en hier geserveerd.
 STATIC_DIR = Path(__file__).parent / "static"
@@ -62,4 +64,7 @@ if STATIC_DIR.is_dir():
         file = (STATIC_DIR / path).resolve()
         if path and file.is_file() and STATIC_DIR.resolve() in file.parents:
             return FileResponse(file)
+        # Het leveranciersportaal is een aparte pagina (leveren.html) in dezelfde build.
+        if (path == "leveren" or path.startswith("leveren/")) and (STATIC_DIR / "leveren.html").is_file():
+            return FileResponse(STATIC_DIR / "leveren.html")
         return FileResponse(STATIC_DIR / "index.html")
