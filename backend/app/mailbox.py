@@ -121,9 +121,17 @@ def process_message(db: Session, erp: ErpSource, files: list[tuple[str, str, byt
         made, skipped = (made + 1, skipped) if inv else (made, skipped + 1)
     if not xmls:
         for name, content in pdfs:
-            invoices.create(db, erp, "mailbox", None, pdf=content, pdf_name=name, mail_id=mail_id,
-                            mail_from=mail_from, mail_subject=subject, received_at=received_at)
+            inv = invoices.create(db, erp, "mailbox", None, pdf=content, pdf_name=name, mail_id=mail_id,
+                                  mail_from=mail_from, mail_subject=subject, received_at=received_at)
             made += 1
+            if inv is not None and inv.ai_status == "nieuw":
+                from .ai import get_ai
+
+                try:
+                    invoices.read_with_ai(db, erp, get_ai(), inv)
+                except Exception as exc:  # de mail blijft verwerkt; de inboeker kan opnieuw laten lezen
+                    log.warning("Pdf-factuur niet gelezen: %s", exc)
+                    inv.ai_status, inv.ai_note = "fout", str(exc)[:2000]
     parts = [f"{made} factuur/facturen"]
     if skipped:
         parts.append(f"{skipped} al gekend")

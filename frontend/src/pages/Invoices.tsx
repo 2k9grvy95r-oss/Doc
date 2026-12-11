@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
-import { errorText, formatDate } from './util'
+import { errorText, formatDate, usePolling } from './util'
+import Manual from './Manual'
 
 const STATUS: Record<api.InvoiceStatus, string> = {
   niet_herkend: 'Niet herkend',
@@ -259,6 +260,14 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const reloadAi = useCallback(() => {
+    api.getInvoice(id).then((d) => {
+      setInv(d)
+      if (d.ai_status !== 'nieuw' && d.ai_status !== 'bezig') onChanged()
+    }, () => undefined)
+  }, [id, onChanged])
+  usePolling(!!inv && (inv.ai_status === 'nieuw' || inv.ai_status === 'bezig'), reloadAi)
+
   useEffect(() => {
     setInv(null)
     setError('')
@@ -319,8 +328,52 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
         </div>
       </div>
       {inv.on_behalf_of && <p className="badge vraag">Je keurt goed in de plaats van {inv.on_behalf_of}</p>}
-      {inv.can_edit && <HeaderEditor key={`h${inv.id}`} inv={inv} onSaved={saved} />}
-      {inv.can_edit && inv.source === 'pdf' && <LinesEditor key={`l${inv.id}`} inv={inv} onSaved={saved} />}
+      {inv.can_edit && inv.source === 'pdf' && inv.has_pdf && (
+        <div className="card stack" style={{ background: '#f8fafc' }}>
+          <div className="row spread">
+            <h3 style={{ margin: 0 }}>Pdf laten lezen door de AI</h3>
+            <span className="small">
+              {
+                {
+                  '': '',
+                  nieuw: 'In de wachtrij…',
+                  bezig: 'De AI is aan het lezen…',
+                  handmatig: 'Wacht op Claude Desktop',
+                  klaar: 'Gelezen: kijk de gegevens na',
+                  fout: 'Lezen mislukt',
+                }[inv.ai_status]
+              }{' '}
+              {inv.ai_status !== 'nieuw' && inv.ai_status !== 'bezig' && inv.ai_status !== 'handmatig' && (
+                <button className="link" disabled={busy} onClick={() => act(() => api.readInvoiceWithAi(inv.id))}>
+                  {inv.ai_status ? 'Opnieuw laten lezen' : 'Laten lezen'}
+                </button>
+              )}
+            </span>
+          </div>
+          {inv.ai_note && (
+            <ul className={inv.ai_status === 'fout' ? 'error small' : 'small'} style={{ margin: 0, color: inv.ai_status === 'fout' ? undefined : '#7d4e00' }}>
+              {inv.ai_note.split('\n').map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+          )}
+          {inv.ai_status === 'handmatig' && (
+            <Manual
+              files={[{ name: inv.pdf_name || 'factuur.pdf', download: () => api.downloadInvoicePdf(inv) }]}
+              getPrompt={() => api.invoiceAiPrompt(inv.id)}
+              submit={(text) => api.invoiceAiAnswer(inv.id, text)}
+              onDone={saved}
+            />
+          )}
+          {inv.status === 'niet_herkend' && inv.ai_status === 'klaar' && (
+            <p className="small muted" style={{ margin: 0 }}>
+              Kijk de gegevens hieronder na met de pdf. Klopt alles, stuur de factuur dan naar de goedkeurder.
+            </p>
+          )}
+        </div>
+      )}
+      {inv.can_edit && <HeaderEditor key={`h${inv.id}-${inv.events.length}`} inv={inv} onSaved={saved} />}
+      {inv.can_edit && inv.source === 'pdf' && <LinesEditor key={`l${inv.id}-${inv.events.length}`} inv={inv} onSaved={saved} />}
       <div style={{ overflowX: 'auto' }}>
         <table>
           <thead>
@@ -417,6 +470,11 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
       )}
       {!inv.can_approve && inv.remark && <p className="small">Opmerking: {inv.remark}</p>}
       <div className="buttons" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        {inv.can_edit && inv.status === 'niet_herkend' && (
+          <button disabled={busy || !inv.supplier_num} title={inv.supplier_num ? '' : 'Kies eerst de leverancier'} onClick={() => act(() => api.confirmInvoice(inv.id))}>
+            Klopt, naar de goedkeurder
+          </button>
+        )}
         {inv.can_release && (
           <button className="secondary" disabled={busy} onClick={() => act(() => api.releaseInvoice(inv.id))}>
             Vrijgeven

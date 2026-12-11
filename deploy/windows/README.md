@@ -181,7 +181,13 @@ Microsoft 365 doet één keer:
    **Mailbox nu lezen** kan het meteen.
 
 Een Peppol-mail met XML wordt volledig gelezen (leverancier via btw-nummer, lijnen, bestelbon, pdf). Een mail met
-alleen een pdf komt bij **Niet herkend**: de inboeker vult leverancier, nummer, bedrag en bestelbon aan.
+alleen een pdf komt bij **Niet herkend** en wordt door de AI gelezen:
+
+- Met `ANTHROPIC_API_KEY` in `.env` gebeurt dat meteen.
+- Zonder sleutel (testfase): open de factuur bij **Inboeken**, klik **Laten lezen**, download de pdf, kopieer de
+  opdracht naar een nieuw gesprek in Claude Desktop met de pdf erbij en plak het antwoord terug.
+
+De inboeker kijkt de gelezen gegevens na (twijfels van de AI staan erboven) en klikt **Klopt, naar de goedkeurder**.
 
 ## 5. Bijwerken naar een nieuwe versie
 

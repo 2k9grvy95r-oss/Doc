@@ -9,20 +9,22 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import archive, invoices, mailbox
-from ..db import get_db
+from ..ai import AiError, InvoiceExtraction, manual_invoice_prompt, parse_manual
+from ..db import get_db, get_session_factory
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..features import effective, require_feature
 from ..models import InvoiceSubstitute, InvoiceSupplier, PurchaseInvoice, User
 from ..peppol import PeppolError, looks_like_ubl, parse
 from ..security import get_current_user
+from .common import get_ai_factory
 
 router = APIRouter(prefix="/api/facturen", tags=["facturen"])
 BOOKKEEPING = "afd_boekhouding"
@@ -49,7 +51,7 @@ def _get(db: Session, invoice_id: int) -> PurchaseInvoice:
 def _summary(db: Session, inv: PurchaseInvoice, names: dict[int, str], me: User | None = None) -> dict:
     approver = invoices.approver_id_of(db, inv)
     via = None
-    if me is not None and approver is not None and approver != me.id:
+    if me is not None and approver is not None and approver != me.id and approver in invoices.substitutes_today(db, me.id):
         via = names.get(approver)
     return {
         "id": inv.id, "source": inv.source, "doc_type": inv.doc_type, "status": inv.status,
@@ -60,7 +62,7 @@ def _summary(db: Session, inv: PurchaseInvoice, names: dict[int, str], me: User 
         "received_at": inv.received_at, "remark": inv.remark, "approver": names.get(approver) if approver else None,
         "on_behalf_of": via, "approved_by": inv.approved_by, "approved_at": inv.approved_at,
         "hold_by": inv.hold_by, "hold_at": inv.hold_at, "booking_number": inv.booking_number,
-        "booked_by": inv.booked_by, "booked_at": inv.booked_at, "has_pdf": bool(inv.pdf_sha),
+        "booked_by": inv.booked_by, "booked_at": inv.booked_at, "has_pdf": bool(inv.pdf_sha), "pdf_name": inv.pdf_name,
         "mail_from": inv.mail_from, "mail_subject": inv.mail_subject,
     }
 
@@ -72,6 +74,7 @@ def _detail(db: Session, inv: PurchaseInvoice, user: User) -> dict:
     return {
         **_summary(db, inv, names, user),
         "supplier_vat": inv.supplier_vat, "total_vat": inv.total_vat, "payment_ref": inv.payment_ref,
+        "ai_status": inv.ai_status, "ai_note": inv.ai_note,
         "lines_detail": [
             {"id": x.id, "position": x.position, "description": x.description, "item_num": x.item_num,
              "supplier_item_num": x.supplier_item_num, "quantity": x.quantity, "unit": x.unit,
@@ -352,8 +355,9 @@ def overview(user: User = Depends(bookkeeper), db: Session = Depends(get_db),
 
 
 @router.post("/opladen")
-async def upload(file: UploadFile = File(...), user: User = Depends(bookkeeper), db: Session = Depends(get_db),
-                 erp: ErpSource = Depends(get_erp)):
+async def upload(background: BackgroundTasks, file: UploadFile = File(...), user: User = Depends(bookkeeper),
+                 db: Session = Depends(get_db), erp: ErpSource = Depends(get_erp),
+                 factory=Depends(get_session_factory), ai_factory=Depends(get_ai_factory)):
     """Een factuur manueel toevoegen: Peppol-XML of pdf."""
     content = await file.read(MAX_UPLOAD + 1)
     if len(content) > MAX_UPLOAD:
@@ -369,8 +373,69 @@ async def upload(file: UploadFile = File(...), user: User = Depends(bookkeeper),
             raise HTTPException(status_code=409, detail="Deze factuur van deze leverancier is er al")
     elif name.lower().endswith(".pdf") or content[:5] == b"%PDF-":
         inv = invoices.create(db, erp, user.name, None, pdf=content, pdf_name=name, mail_subject=f"Opgeladen: {name}")
+        inv.ai_status = "nieuw" if ai_factory is not None else "handmatig"
     else:
         raise HTTPException(status_code=400, detail="Alleen Peppol-XML of pdf")
+    db.commit()
+    if inv.ai_status == "nieuw" and ai_factory is not None:
+        background.add_task(invoices.read_in_background, factory, get_erp, ai_factory, inv.id)
+    return _detail(db, inv, user)
+
+
+def _ai_editable(inv: PurchaseInvoice) -> None:
+    if not inv.pdf_sha or inv.status not in ("niet_herkend", "te_keuren", "op_wacht"):
+        raise HTTPException(status_code=400, detail="Deze factuur kan je niet (meer) laten lezen")
+
+
+@router.post("/{invoice_id}/ai-lezen")
+def ai_read(invoice_id: int, background: BackgroundTasks, user: User = Depends(bookkeeper),
+            db: Session = Depends(get_db), factory=Depends(get_session_factory), ai_factory=Depends(get_ai_factory)):
+    """Opnieuw laten lezen: met API-sleutel meteen, anders via Claude Desktop (handmatig)."""
+    inv = _get(db, invoice_id)
+    _ai_editable(inv)
+    inv.ai_status, inv.ai_note = ("nieuw", "") if ai_factory is not None else ("handmatig", "")
+    db.commit()
+    if ai_factory is not None:
+        background.add_task(invoices.read_in_background, factory, get_erp, ai_factory, inv.id)
+    return _detail(db, inv, user)
+
+
+@router.get("/{invoice_id}/ai-opdracht")
+def ai_prompt(invoice_id: int, user: User = Depends(bookkeeper), db: Session = Depends(get_db)):
+    inv = _get(db, invoice_id)
+    _ai_editable(inv)
+    return {"prompt": manual_invoice_prompt(inv.pdf_name or "factuur.pdf")}
+
+
+class ManualIn(BaseModel):
+    text: str = Field(min_length=2, max_length=2_000_000)
+
+
+@router.post("/{invoice_id}/ai-antwoord")
+def ai_answer(invoice_id: int, body: ManualIn, user: User = Depends(bookkeeper), db: Session = Depends(get_db),
+              erp: ErpSource = Depends(get_erp)):
+    """Het antwoord van Claude Desktop plakken."""
+    inv = _get(db, invoice_id)
+    _ai_editable(inv)
+    try:
+        ex = parse_manual(body.text, InvoiceExtraction)
+    except AiError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    invoices.apply_extraction(db, erp, inv, ex, user.name)
+    db.commit()
+    return _detail(db, inv, user)
+
+
+@router.post("/{invoice_id}/bevestigen")
+def confirm(invoice_id: int, user: User = Depends(bookkeeper), db: Session = Depends(get_db)):
+    """De inboeker heeft de gelezen gegevens nagekeken: naar de goedkeurder."""
+    inv = _get(db, invoice_id)
+    if inv.status != "niet_herkend":
+        raise HTTPException(status_code=400, detail="Deze factuur staat al bij de goedkeurder")
+    if not inv.supplier_num:
+        raise HTTPException(status_code=400, detail="Kies eerst de leverancier uit Adequat")
+    inv.status = "te_keuren"
+    invoices.event(inv, user.name, "bevestigd", "gegevens nagekeken")
     db.commit()
     return _detail(db, inv, user)
 
