@@ -157,3 +157,59 @@ def test_import_folder_from_screen(client, admin_headers, user_headers, tmp_path
     assert (state["new"], state["errors"], state["failed"], state["skipped"]) == (2, [], "", []), state
     docs = client.get("/api/archive/docs", headers=admin_headers, params={"kind": "klant", "key": "1200"}).json()
     assert [d["title"] for d in docs["items"]] == ["CMR 1"]
+
+
+def test_key_from_name():
+    from app.archive import key_from_name
+
+    known = {"DEMO-1001": "DEMO-1001", "10234": "10234"}
+    assert key_from_name("DEMO-1001.jpg", known) == "DEMO-1001"
+    assert key_from_name("demo-1001.JPG", known) == "DEMO-1001"
+    assert key_from_name("10234 (2).png", known) == "10234"
+    assert key_from_name("10234_achter.png", known) == "10234"
+    assert key_from_name("99999.jpg", known) is None
+    assert key_from_name("99999.jpg", None) == "99999"
+
+
+def test_upload_links_article_from_filename(client, user_headers):
+    m = client.post("/api/archive/match-names", headers=user_headers,
+                    json={"kind": "artikel", "names": ["DEMO-1001.jpg", "onbekend.jpg"]}).json()
+    assert m["checked"] and m["keys"] == {"DEMO-1001.jpg": "DEMO-1001", "onbekend.jpg": None}
+    r = client.post("/api/archive/docs", headers=user_headers,
+                    data={"doc_type": "foto", "links": "[]", "link_from_name": "artikel"},
+                    files=[("files", ("DEMO-1001.jpg", b"\xff\xd8\xff a")), ("files", ("onbekend.jpg", b"\xff\xd8\xff b"))])
+    assert r.status_code == 201, r.text
+    assert [d["links"] for d in r.json()] == [[{"kind": "artikel", "key": "DEMO-1001", "label": ""}], []]
+
+
+def test_import_folder_links_article_from_filename(session_factory, tmp_path):
+    from app.archive_import import import_folder
+
+    share = tmp_path / "Thumbnail"
+    share.mkdir()
+    (share / "10234.jpg").write_bytes(b"\xff\xd8\xff 1")
+    (share / "10234_2.jpg").write_bytes(b"\xff\xd8\xff 2")
+    (share / "weg.jpg").write_bytes(b"\xff\xd8\xff 3")
+    (share / "weg2.jpg").write_bytes(b"\xff\xd8\xff 4")
+    r = import_folder(session_factory, str(share), "foto", link_kind="artikel", link_from="naam",
+                      known={"10234": "10234"}, log=lambda _: None,
+                      name_keys={"weg2.jpg": "10234"})
+    assert r.new == 4 and r.unlinked == [str(share / "weg.jpg")]
+    from app.models import ArchiveLink
+    with session_factory() as s:
+        assert sorted(x.key for x in s.query(ArchiveLink).all()) == ["10234", "10234", "10234"]
+
+
+def test_suggestions_for_typos():
+    from app.archive import key_from_name, suggest_key
+
+    known = {k: k for k in ["PA03090", "VA01356", "ZK0118", "PA0375", "SP04160", "PA00218", "HY00028"]}
+    assert key_from_name("hy00028.jpg", known) == "HY00028"
+    assert key_from_name("PA00218  .jpg", known) == "PA00218"
+    assert key_from_name("sp04160_2.jpg", known) == "SP04160"
+    assert key_from_name("demo-1001_2.jpg", {"DEMO-1001": "DEMO-1001"}) == "DEMO-1001"
+    assert suggest_key("pao3090.jpg", known) == "PA03090"
+    assert suggest_key("VAO1356.jpg", known) == "VA01356"
+    assert suggest_key("ZKk0118.jpg", known) == "ZK0118"
+    assert key_from_name("PA0375_.jpg", known) == "PA0375"
+    assert suggest_key("HY00848.jpg", known) is None

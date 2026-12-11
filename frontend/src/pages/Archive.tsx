@@ -68,23 +68,98 @@ const subfolder = (f: File) => {
   return parts.length > 2 ? parts[1] : ''
 }
 
+/** Waar het nummer voor de koppeling vandaan komt: "naam:artikel" of "map:klant"; '' = niet koppelen. */
+function LinkFromSelect({ meta, value, onChange, folder }: { meta: api.ArchiveMeta; value: string; onChange: (v: string) => void; folder: boolean }) {
+  return (
+    <label>
+      Automatisch koppelen
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">niet</option>
+        {Object.entries(meta.link_kinds).map(([k, v]) => (
+          <option key={`naam:${k}`} value={`naam:${k}`}>
+            bestandsnaam = {v.toLowerCase()}nummer
+          </option>
+        ))}
+        {folder &&
+          Object.entries(meta.link_kinds).map(([k, v]) => (
+            <option key={`map:${k}`} value={`map:${k}`}>
+              naam van de submap = {v.toLowerCase()}nummer
+            </option>
+          ))}
+      </select>
+    </label>
+  )
+}
+
+/** Namen zonder gekend nummer: de gebruiker vult het juiste nummer in (voorstel staat al ingevuld) of laat leeg. */
+function UnknownNames({ names, keys, onChange }: { names: string[]; keys: Record<string, string>; onChange: (k: Record<string, string>) => void }) {
+  return (
+    <table className="small">
+      <tbody>
+        {names.slice(0, 200).map((n) => (
+          <tr key={n} className="static">
+            <td>{n}</td>
+            <td>
+              <input
+                placeholder="leeg = niet koppelen"
+                value={keys[n] ?? ''}
+                onChange={(e) => onChange({ ...keys, [n]: e.target.value })}
+                style={{ width: 150 }}
+              />
+            </td>
+          </tr>
+        ))}
+        {names.length > 200 && (
+          <tr className="static">
+            <td colSpan={2} className="muted">
+              en nog {names.length - 200} (die worden niet gekoppeld)
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  )
+}
+
 function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.ArchiveMeta; files: File[]; folder: boolean; onDone: () => void; onCancel: () => void }) {
   const guess = files.every((f) => /^image\//.test(f.type)) ? 'foto' : /cmr/i.test(files[0]?.name ?? '') ? 'cmr' : /zend/i.test(files[0]?.name ?? '') ? 'zendnota' : ''
   const [docType, setDocType] = useState(guess)
   const [department, setDepartment] = useState('')
   const [links, setLinks] = useState<api.ArchiveLink[]>([])
-  const [linkKind, setLinkKind] = useState('')
+  const [linkFrom, setLinkFrom] = useState('')
+  const [unknown, setUnknown] = useState<string[] | null>(null)
+  const [nameKeys, setNameKeys] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const subs = new Set(files.map(subfolder).filter(Boolean))
+  const [from, linkKind] = linkFrom ? linkFrom.split(':') : ['', '']
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError('')
+    // Bij twijfel vragen: namen die geen gekend artikel zijn, eerst tonen.
+    if (from === 'naam' && unknown === null) {
+      try {
+        const m = await api.matchNames(linkKind, files.map((f) => f.name))
+        const missing = files.map((f) => f.name).filter((n) => !m.keys[n])
+        if (m.checked && missing.length) {
+          setNameKeys(Object.fromEntries(missing.map((n) => [n, m.suggestions[n] ?? ''])))
+          setUnknown(missing)
+          return
+        }
+      } catch (err) {
+        setError(errorText(err, 'Controle van de namen mislukt'))
+        return
+      }
+    }
+    await upload()
+  }
+
+  async function upload() {
     // Per submap opladen (elk met zijn eigen koppeling), in stukken van 50 bestanden.
     const groups = new Map<string, File[]>()
     files.forEach((f) => {
-      const k = linkKind ? subfolder(f) : ''
+      const k = from === 'map' ? subfolder(f) : ''
       groups.set(k, [...(groups.get(k) ?? []), f])
     })
     let done = 0
@@ -93,7 +168,7 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
         const own = sub ? [...links.filter((l) => !(l.kind === linkKind && l.key === sub)), { kind: linkKind, key: sub.slice(0, 100), label: '' }] : links
         for (let i = 0; i < group.length; i += 50) {
           setBusy(`Bezig… ${done} van ${files.length}`)
-          await api.uploadArchive(group.slice(i, i + 50), docType, department, own)
+          await api.uploadArchive(group.slice(i, i + 50), docType, department, own, from === 'naam' ? linkKind : '', nameKeys)
           done += Math.min(50, group.length - i)
         }
       }
@@ -138,27 +213,40 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
             ))}
           </select>
         </label>
-        {folder && subs.size > 0 && (
-          <label>
-            Naam van de submap is
-            <select value={linkKind} onChange={(e) => setLinkKind(e.target.value)}>
-              <option value="">niet koppelen</option>
-              {Object.entries(meta.link_kinds).map(([k, v]) => (
-                <option key={k} value={k}>
-                  een {v.toLowerCase()}nummer
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <LinkFromSelect
+          meta={meta}
+          value={linkFrom}
+          folder={folder && subs.size > 0}
+          onChange={(v) => {
+            setLinkFrom(v)
+            setUnknown(null)
+          }}
+        />
       </div>
       <div>
         <div className="small">{folder ? 'Alle bestanden ook koppelen aan' : 'Koppelen aan'}</div>
         <LinksEditor meta={meta} links={links} onChange={setLinks} />
       </div>
       {error && <p className="error">{error}</p>}
+      {unknown && (
+        <div className="card stack question">
+          <strong>
+            {unknown.length} van de {files.length} bestandsnamen {unknown.length === 1 ? 'is' : 'zijn'} geen gekend {meta.link_kinds[linkKind]?.toLowerCase()}nummer
+          </strong>
+          <span className="small">Vul het juiste nummer in (een voorstel staat al ingevuld) of laat het leeg: dan komt het bestand zonder koppeling in het archief. De andere bestanden worden gewoon gekoppeld.</span>
+          <UnknownNames names={unknown} keys={nameKeys} onChange={setNameKeys} />
+          <div className="buttons">
+            <button type="button" disabled={!!busy} onClick={() => upload()}>
+              {busy || 'Opladen'}
+            </button>
+            <button type="button" className="link" onClick={() => setUnknown(null)} disabled={!!busy}>
+              Terug
+            </button>
+          </div>
+        </div>
+      )}
       <div className="buttons">
-        <button disabled={!!busy || !docType}>{busy || 'Opladen'}</button>
+        <button disabled={!!busy || !docType || !!unknown}>{busy || 'Opladen'}</button>
         <button type="button" className="link" onClick={onCancel} disabled={!!busy}>
           Annuleren
         </button>
@@ -172,7 +260,8 @@ function ServerFolderImport({ meta, onDone }: { meta: api.ArchiveMeta; onDone: (
   const [folder, setFolder] = useState('')
   const [docType, setDocType] = useState('')
   const [department, setDepartment] = useState('')
-  const [linkKind, setLinkKind] = useState('')
+  const [linkFrom, setLinkFrom] = useState('')
+  const [nameKeys, setNameKeys] = useState<Record<string, string>>({})
   const [state, setState] = useState<api.FolderImport | null>(null)
   const [error, setError] = useState('')
 
@@ -188,10 +277,17 @@ function ServerFolderImport({ meta, onDone }: { meta: api.ArchiveMeta; onDone: (
     return () => window.clearTimeout(t)
   }, [state, onDone])
 
+  const base = (path: string) => path.split(/[\\/]/).pop() ?? path
+  useEffect(() => {
+    // Na een proef: de voorstellen klaarzetten als antwoord op de vraag.
+    if (state && !state.running && state.dry_run) setNameKeys(Object.fromEntries(state.unlinked.map((u) => [base(u.file), u.suggestion ?? ''])))
+  }, [state])
+
   async function start(dry_run: boolean) {
     setError('')
     try {
-      setState(await api.startFolderImport({ folder, doc_type: docType, department, link_kind: linkKind, dry_run }))
+      const [from, kind] = linkFrom ? linkFrom.split(':') : ['map', '']
+      setState(await api.startFolderImport({ folder, doc_type: docType, department, link_kind: kind, link_from: from, name_keys: dry_run ? {} : nameKeys, dry_run }))
     } catch (err) {
       setError(errorText(err, 'Starten mislukt'))
     }
@@ -231,17 +327,7 @@ function ServerFolderImport({ meta, onDone }: { meta: api.ArchiveMeta; onDone: (
             ))}
           </select>
         </label>
-        <label>
-          Naam van de eerste submap is
-          <select value={linkKind} onChange={(e) => setLinkKind(e.target.value)}>
-            <option value="">niet koppelen</option>
-            {Object.entries(meta.link_kinds).map(([k, v]) => (
-              <option key={k} value={k}>
-                een {v.toLowerCase()}nummer
-              </option>
-            ))}
-          </select>
-        </label>
+        <LinkFromSelect meta={meta} value={linkFrom} onChange={setLinkFrom} folder />
       </div>
       {error && <p className="error">{error}</p>}
       <div className="buttons">
@@ -264,6 +350,25 @@ function ServerFolderImport({ meta, onDone }: { meta: api.ArchiveMeta; onDone: (
               {state.dry_run ? 'Zou nieuw zijn' : 'Nieuw'}: {state.new} · {state.dry_run ? 'zou een nieuwe versie zijn' : 'nieuwe versies'}: {state.versions} · al
               overgezet: {state.unchanged} · overgeslagen: {state.skipped.length} · fouten: {state.errors.length}
             </span>
+          )}
+          {!state.running && state.unlinked.length > 0 && (
+            <div className="question">
+              <strong>
+                {state.unlinked.length} {state.unlinked.length === 1 ? 'bestandsnaam is' : 'bestandsnamen zijn'} geen gekend artikelnummer
+              </strong>
+              {state.dry_run ? (
+                <>
+                  <span>Vul het juiste nummer in (een voorstel staat al ingevuld) of laat het leeg: dan komt het bestand zonder koppeling in het archief. Daarna Overzetten.</span>
+                  <UnknownNames names={state.unlinked.map((u) => base(u.file))} keys={nameKeys} onChange={setNameKeys} />
+                </>
+              ) : (
+                <div className="muted">
+                  Die bestanden staan in het archief zonder koppeling; zoek ze op naam en koppel ze zelf.{' '}
+                  {state.unlinked.slice(0, 30).map((u) => base(u.file)).join(', ')}
+                  {state.unlinked.length > 30 && ` en nog ${state.unlinked.length - 30}`}
+                </div>
+              )}
+            </div>
           )}
           {[...state.errors.map((x) => `Fout: ${x}`), ...state.skipped.map((x) => `Overgeslagen: ${x}`)].slice(0, 50).map((x) => (
             <div key={x} className="muted">
