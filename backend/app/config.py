@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     archive_dir: str = "./archief"
     archive_max_mb: int = 200
 
+    # Facturenmailbox (Microsoft 365 via Microsoft Graph, alleen lezen). Leeg = uit.
+    graph_tenant_id: str = ""
+    graph_client_id: str = ""
+    graph_client_secret: str = ""
+    invoice_mailbox: str = ""  # bv. facturen@acepackaging.be
+    invoice_mail_folder: str = "inbox"
+    invoice_mail_days: int = 30  # mails van de laatste zoveel dagen bekijken
+    invoice_poll_minutes: int = 10
+
     # AI voor het lezen van regelgevingen en leveranciers-DoC's (Claude API).
     # De sleutel typt de beheerder zelf in .env op de server.
     anthropic_api_key: str = ""

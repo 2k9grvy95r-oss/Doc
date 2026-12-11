@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .erp import get_erp
-from .routes import archive, articles, auth, dashboard, deliveries, departments, dossiers, features, health, planning, regulations, templates, users
+from .routes import archive, articles, auth, dashboard, deliveries, departments, dossiers, features, health, invoices, planning, regulations, templates, users
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("docapp")
@@ -32,6 +32,11 @@ def _keep_erp_cache_warm(stop: threading.Event) -> None:
 async def lifespan(_app: FastAPI):
     stop = threading.Event()
     threading.Thread(target=_keep_erp_cache_warm, args=(stop,), daemon=True, name="erp-cache").start()
+    from . import mailbox
+    from .db import SessionLocal
+
+    threading.Thread(target=mailbox.keep_polling, args=(stop, SessionLocal, get_erp), daemon=True,
+                     name="facturenmailbox").start()
     yield
     stop.set()
 
@@ -51,6 +56,7 @@ app.include_router(planning.router)
 app.include_router(features.router)
 app.include_router(deliveries.planning)
 app.include_router(deliveries.portal)
+app.include_router(invoices.router)
 
 # De gebouwde frontend (frontend/dist) wordt naar app/static gekopieerd en hier geserveerd.
 STATIC_DIR = Path(__file__).parent / "static"

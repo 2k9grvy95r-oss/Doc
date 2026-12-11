@@ -2,7 +2,17 @@ from typing import Protocol
 
 from datetime import date
 
-from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
+from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, PoDetail, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
+
+
+def normalize_vat(vat: str) -> str:
+    """BE 0123.456.789 -> BE0123456789; zonder landcode wordt BE verondersteld."""
+    v = "".join(ch for ch in (vat or "").upper() if ch.isalnum())
+    if v.isdigit():
+        v = "BE" + v
+    if v.startswith("BE") and len(v) == 11:  # oud nummer met 9 cijfers
+        v = "BE0" + v[2:]
+    return v
 
 
 class ErpError(Exception):
@@ -42,6 +52,14 @@ class ErpSource(Protocol):
 
     def open_purchase_orders(self, supplier_num: str) -> list[PurchaseOrder]:
         """Bestelbonnen aan deze leverancier met lijnen die nog niet volledig geleverd zijn."""
+        ...
+
+    def purchase_order(self, po_num: str) -> PoDetail | None:
+        """Een bestelbon met al zijn lijnen (besteld, ontvangen, prijs), ook als hij volledig geleverd is."""
+        ...
+
+    def supplier_by_vat(self, vat: str) -> SupplierSummary | None:
+        """De leverancier met dit btw-nummer (Supplier.VatNum), voor facturen uit de mailbox."""
         ...
 
     def machine_load(self, date_from: date, date_to: date) -> list[MachineLoad]: ...

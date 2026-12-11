@@ -42,9 +42,9 @@ import time
 from contextlib import contextmanager
 from datetime import date, timedelta
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PurchaseOrder, PurchaseOrderLine,
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
-from .base import ErpError
+from .base import ErpError, normalize_vat
 
 _MAXDATE = date.max
 
@@ -114,6 +114,7 @@ class OdbcErp:
         self._po_closed_statuses = {x.strip() for x in po_closed_statuses.split(",") if x.strip()}
         self._po_lookback_days = po_lookback_days
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
+        self._vat_cache: tuple[float, dict[str, SupplierSummary]] | None = None
 
     DISTINCT_TTL_SECONDS = 3600
     # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
@@ -543,6 +544,50 @@ class OdbcErp:
             dates = [x.delivery_date for x in o.lines if x.delivery_date]
             o.delivery_date = min(dates) if dates else None
         return sorted(orders.values(), key=lambda o: (o.delivery_date or o.po_date or _MAXDATE, o.po_num))
+
+    def purchase_order(self, po_num: str) -> PoDetail | None:
+        """PoMst + alle PoDtl-lijnen van één bestelbon (via index op PoNum)."""
+        num = _int(po_num)
+        if num is None:
+            return None
+        with self._cursor() as cur:
+            heads = self._rows_in(cur, "PoMst", '"PoNum", "SupplNum", "PoDate"', "PoNum", [num], active_only=True)
+            if not heads:
+                return None
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoLine", "ItemNum", "ItemDesc1", "SupplCatlg", "PoQtyPur", "DelvQtyPur", "InvQtyPur", '
+                '"PurUnit", "PurUntPric", "PriceUnit", "PoLinStat"', "PoNum", [num], active_only=True)
+        po = PoDetail(po_num=str(num), supplier_num=_s(heads[0][1]), po_date=_date(heads[0][2]))
+        for r in rows:
+            po.lines.append(PoLineDetail(line=_int(r[0]), item_num=_s(r[1]), description=_s(r[2]),
+                                         supplier_item_num=_s(r[3]), ordered=_float(r[4]), received=_float(r[5]),
+                                         invoiced=_float(r[6]), unit=_s(r[7]), price=_float(r[8]), price_unit=_s(r[9])))
+        missing = sorted({x.item_num for x in po.lines if x.item_num and not x.description})
+        if missing:
+            texts = self.describe_items(missing)
+            for x in po.lines:
+                x.description = x.description or texts.get(x.item_num, "")
+        po.lines.sort(key=lambda x: x.line or 0)
+        return po
+
+    def supplier_by_vat(self, vat: str) -> SupplierSummary | None:
+        key = normalize_vat(vat)
+        if not key:
+            return None
+        now = time.time()
+        if self._vat_cache is None or now - self._vat_cache[0] > self.DISTINCT_TTL_SECONDS:
+            with self._cursor() as cur:
+                where, params = self._index_filter(cur, "Supplier", active_only=True)
+                cur.execute(f'SELECT "SupplNum", "Name", "VatNum", "BlockOrd" FROM {self._table("Supplier")} '
+                            f'WHERE {where}', *params)
+                rows = cur.fetchall()
+            by_vat: dict[str, SupplierSummary] = {}
+            for num, name, vat_num, blocked in rows:
+                v = normalize_vat(_s(vat_num))
+                if v and _s(num) and v not in by_vat:
+                    by_vat[v] = SupplierSummary(supplier_num=_s(num), name=_s(name), blocked=bool(blocked))
+            self._vat_cache = (now, by_vat)
+        return self._vat_cache[1].get(key)
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         with self._cursor() as cur:

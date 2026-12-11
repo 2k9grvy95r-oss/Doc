@@ -164,3 +164,25 @@ class PurchaseOrder(BaseModel):
     po_date: date | None = None
     delivery_date: date | None = None
     lines: list[PurchaseOrderLine] = []
+
+
+class PoLineDetail(BaseModel):
+    """Een lijn van een bestelbon (odisy PoDtl) om een aankoopfactuur mee te vergelijken."""
+
+    line: int | None = None
+    item_num: str = ""
+    description: str = ""
+    supplier_item_num: str = ""
+    ordered: float | None = None
+    received: float | None = None
+    invoiced: float | None = None  # al gefactureerd volgens Adequat
+    unit: str = ""
+    price: float | None = None  # prijs per eenheid van de bestelbon
+    price_unit: str = ""
+
+
+class PoDetail(BaseModel):
+    po_num: str
+    supplier_num: str = ""
+    po_date: date | None = None
+    lines: list[PoLineDetail] = []

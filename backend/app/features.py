@@ -31,6 +31,7 @@ FEATURES: list[dict] = [
     {"key": "artikels", "name": "Artikels"},
     {"key": "sjablonen", "name": "Sjablonen"},
     {"key": "archief", "name": "Documentenarchief"},
+    {"key": "facturen", "name": "Facturen goedkeuren"},
 ]
 # Afdelingen: wie bij een afdeling hoort, ziet haar dashboard en haar documenten in het archief.
 # Standaard staat geen enkele afdeling aan; de beheerder vinkt ze aan per gebruiker of AD-groep.
