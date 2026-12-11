@@ -9,6 +9,7 @@ import Planning from './pages/Planning'
 import Dashboard from './pages/Dashboard'
 import Deliveries from './pages/Deliveries'
 import Invoices from './pages/Invoices'
+import Icon, { type IconName } from './Icon'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -36,7 +37,9 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
 
   return (
     <form className="card login" onSubmit={submit}>
-      <h1>ACE Portaal</h1>
+      <h1>
+        <span className="app-logo-mark">ACE</span> Portaal
+      </h1>
       <label>
         {ad?.ad ? 'Windows-gebruikersnaam of e-mailadres' : 'E-mailadres'}
         <input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" autoFocus required />
@@ -52,16 +55,16 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
 }
 
 export type Page = 'dashboard' | 'facturen' | 'planning' | 'leveringen' | 'archive' | 'dossiers' | 'regulations' | 'templates' | 'admin'
-const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
-  { key: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
-  { key: 'facturen', label: 'Facturen', feature: ['facturen', 'afd_boekhouding'] },
-  { key: 'planning', label: 'Productieplanning', feature: ['afd_productieplanning'] },
-  { key: 'leveringen', label: 'Leveringen', feature: ['afd_magazijn'] },
-  { key: 'archive', label: 'Archief', feature: ['archief'] },
-  { key: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
-  { key: 'regulations', label: 'Regelgeving', feature: ['regelgeving'] },
-  { key: 'templates', label: 'Sjablonen', feature: ['sjablonen'] },
-  { key: 'admin', label: 'Beheer' },
+const PAGES: { key: Page; label: string; icon: IconName; feature?: api.FeatureKey[] }[] = [
+  { key: 'dashboard', icon: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
+  { key: 'facturen', icon: 'facturen', label: 'Facturen', feature: ['facturen', 'afd_boekhouding'] },
+  { key: 'planning', icon: 'planning', label: 'Productieplanning', feature: ['afd_productieplanning'] },
+  { key: 'leveringen', icon: 'leveringen', label: 'Leveringen', feature: ['afd_magazijn'] },
+  { key: 'archive', icon: 'archief', label: 'Archief', feature: ['archief'] },
+  { key: 'dossiers', icon: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
+  { key: 'regulations', icon: 'regelgeving', label: 'Regelgeving', feature: ['regelgeving'] },
+  { key: 'templates', icon: 'sjablonen', label: 'Sjablonen', feature: ['sjablonen'] },
+  { key: 'admin', icon: 'beheer', label: 'Beheer' },
 ]
 
 export default function App() {
@@ -96,30 +99,49 @@ export default function App() {
   if (!user) return <Login onLogin={setUser} />
   const visible = PAGES.filter((p) => (p.feature ? p.feature.some((k) => features?.[k]) : user.is_admin))
 
+  const initials = user.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join('')
+  const current = PAGES.find((p) => p.key === page)
+
   return (
-    <>
-      <header>
-        <strong>ACE Portaal</strong>
-        <span>
-          {user.name}
+    <div className="app">
+      <aside className="app-side">
+        <div className="app-logo">
+          <span className="app-logo-mark">ACE</span> Portaal
+        </div>
+        <nav className="app-nav" aria-label="Hoofdmenu">
+          {visible.map((p) => (
+            <button key={p.key} className={page === p.key ? 'active' : ''} aria-current={page === p.key ? 'page' : undefined} onClick={() => setPage(p.key)}>
+              <Icon name={p.icon} /> {p.label}
+            </button>
+          ))}
+        </nav>
+        <div className="app-user">
+          <span className="avatar" aria-hidden="true">
+            {initials}
+          </span>
+          <span className="who">{user.name}</span>
           <button
             className="link"
+            aria-label="Afmelden"
+            title="Afmelden"
             onClick={() => {
               api.clearToken()
               setUser(null)
             }}
           >
-            Afmelden
+            <Icon name="afmelden" />
           </button>
-        </span>
-      </header>
-      <nav>
-        {visible.map((p) => (
-          <button key={p.key} className={page === p.key ? 'active' : ''} onClick={() => setPage(p.key)}>
-            {p.label}
-          </button>
-        ))}
-      </nav>
+        </div>
+      </aside>
+      <div className="app-body">
+        <div className="app-top">
+          <span className="crumbs">Portaal / {current?.label ?? ''}</span>
+        </div>
       <main>
         {!features && <p className="muted">Laden…</p>}
         {page === 'dashboard' && features?.dashboard && <Dashboard features={features} onOpen={setPage} />}
@@ -133,6 +155,7 @@ export default function App() {
         {page === 'admin' && user.is_admin && <Admin me={user} />}
         {features && visible.length === 0 && <p className="muted">Er staat nog geen enkele functie aan voor jou. Vraag het aan de beheerder.</p>}
       </main>
-    </>
+      </div>
+    </div>
   )
 }
