@@ -91,7 +91,7 @@ function HeaderEditor({ inv, onSaved }: { inv: api.InvoiceDetail; onSaved: (d: a
   }
 
   return (
-    <div className="card stack" style={{ background: '#f8fafc' }}>
+    <div className="card stack" style={{ background: 'var(--surface-2)' }}>
       <h3 style={{ margin: 0 }}>Aanvullen (inboeker)</h3>
       <form className="row" onSubmit={search}>
         <label>
@@ -208,7 +208,7 @@ function LinesEditor({ inv, onSaved }: { inv: api.InvoiceDetail; onSaved: (d: ap
   }
 
   return (
-    <div className="card stack" style={{ background: '#f8fafc' }}>
+    <div className="card stack" style={{ background: 'var(--surface-2)' }}>
       <h3 style={{ margin: 0 }}>Lijnen invullen (pdf zonder Peppol)</h3>
       <table>
         <thead>
@@ -329,7 +329,7 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
       </div>
       {inv.on_behalf_of && <p className="badge vraag">Je keurt goed in de plaats van {inv.on_behalf_of}</p>}
       {inv.can_edit && inv.source === 'pdf' && inv.has_pdf && (
-        <div className="card stack" style={{ background: '#f8fafc' }}>
+        <div className="card stack" style={{ background: 'var(--surface-2)' }}>
           <div className="row spread">
             <h3 style={{ margin: 0 }}>Pdf laten lezen door de AI</h3>
             <span className="small">
@@ -351,7 +351,7 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
             </span>
           </div>
           {inv.ai_note && (
-            <ul className={inv.ai_status === 'fout' ? 'error small' : 'small'} style={{ margin: 0, color: inv.ai_status === 'fout' ? undefined : '#7d4e00' }}>
+            <ul className={inv.ai_status === 'fout' ? 'error small' : 'small'} style={{ margin: 0, color: inv.ai_status === 'fout' ? undefined : 'var(--warn)' }}>
               {inv.ai_note.split('\n').map((t, i) => (
                 <li key={i}>{t}</li>
               ))}
@@ -393,9 +393,9 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
             {inv.lines_detail.map((l) => {
               const diff = l.match === 'verschil'
               return (
-                <tr key={l.id} className="static" style={diff ? { background: '#fff8e6' } : undefined}>
+                <tr key={l.id} className="static" style={diff ? { background: 'var(--warn-bg)' } : undefined}>
                   {goods && (
-                    <td style={{ fontWeight: 700, color: diff ? '#9a3a00' : '#1a7f37' }} title={l.match_note}>
+                    <td style={{ fontWeight: 700, color: diff ? 'var(--warn)' : 'var(--ok)' }} title={l.match_note}>
                       {l.match === 'ok' ? '✓' : diff ? '!' : ''}
                     </td>
                   )}
@@ -404,7 +404,7 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
                     {l.description}
                     {l.po_line != null && <span className="muted small"> (lijn {l.po_line})</span>}
                     {diff && (
-                      <div className="small" style={{ color: '#9a3a00', fontWeight: 600 }}>
+                      <div className="small" style={{ color: 'var(--warn)', fontWeight: 600 }}>
                         {l.match_note}
                       </div>
                     )}
@@ -785,12 +785,12 @@ function Approve({ me }: { me: api.User }) {
             </div>
             <div className="tile">
               <span className="muted small">Met verschil</span>
-              <strong style={{ color: '#9a3a00' }}>{data.tiles.with_difference}</strong>
+              <strong style={{ color: 'var(--warn)' }}>{data.tiles.with_difference}</strong>
               <span className="muted small">aantal of prijs wijkt af</span>
             </div>
             <div className="tile">
               <span className="muted small">Op wacht</span>
-              <strong style={{ color: '#7d4e00' }}>{data.tiles.on_hold}</strong>
+              <strong style={{ color: 'var(--warn)' }}>{data.tiles.on_hold}</strong>
               <span className="muted small">niet betalen</span>
             </div>
           </div>
@@ -864,11 +864,11 @@ function Book() {
           </div>
           <div className="tile">
             <span className="muted small">Op wacht</span>
-            <strong style={{ color: '#7d4e00' }}>{data.tiles.on_hold}</strong>
+            <strong style={{ color: 'var(--warn)' }}>{data.tiles.on_hold}</strong>
           </div>
           <div className="tile">
             <span className="muted small">Niet herkend</span>
-            <strong style={{ color: '#a40e26' }}>{data.tiles.unrecognised}</strong>
+            <strong style={{ color: 'var(--err)' }}>{data.tiles.unrecognised}</strong>
             <span className="muted small">aanvullen</span>
           </div>
         </div>
@@ -1056,7 +1056,7 @@ function SupplierRow({
   const [error, setError] = useState('')
   const dirty = kind !== (s.kind ?? 'auto') || approver !== (s.approver_id ?? null) || booker !== (s.booker_id ?? null) || s.kind === undefined
   const pick = (value: number | null, set: (v: number | null) => void, label: string, missing = false) => (
-    <select aria-label={label} value={value ?? ''} onChange={(e) => set(e.target.value ? Number(e.target.value) : null)} style={missing ? { borderColor: '#a40e26' } : undefined}>
+    <select aria-label={label} value={value ?? ''} onChange={(e) => set(e.target.value ? Number(e.target.value) : null)} style={missing ? { borderColor: 'var(--err)' } : undefined}>
       <option value="">— kies —</option>
       {users.map((u) => (
         <option key={u.id} value={u.id}>
