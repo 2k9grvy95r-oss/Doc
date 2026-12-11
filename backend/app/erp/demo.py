@@ -1,4 +1,5 @@
-from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, ProductionOrder, SupplierItem,
+from .base import normalize_vat
+from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -188,5 +189,28 @@ class DemoErp:
     def supplier_items(self, supplier_num: str) -> list[SupplierItem]:
         return list(_SUPPLIER_ITEMS.get(supplier_num, []))
 
+    def purchase_order(self, po_num: str) -> PoDetail | None:
+        po = _PO_DETAILS.get(po_num.strip())
+        return po.model_copy(deep=True) if po else None
+
+    def supplier_by_vat(self, vat: str) -> SupplierSummary | None:
+        num = _SUPPLIER_VAT.get(normalize_vat(vat))
+        return next((s for s in _SUPPLIERS if s.supplier_num == num), None)
+
     def ping(self) -> None:
         return None
+
+
+_SUPPLIER_VAT = {"DE123456789": "1001", "BE0123456789": "1002"}
+_PO_DETAILS = {
+    "4500231": PoDetail(po_num="4500231", supplier_num="1001", lines=[
+        PoLineDetail(line=1, item_num="DEMO-1001", description="PP bakje 500 ml transparant", supplier_item_num="SP-500",
+                     ordered=120000, received=120000, unit="ST", price=0.0612),
+        PoLineDetail(line=2, item_num="DEMO-1002", description="PET folie 40 micron", supplier_item_num="SP-F40",
+                     ordered=8000, received=7800, unit="M2", price=0.41),
+    ]),
+    "4500250": PoDetail(po_num="4500250", supplier_num="1002", lines=[
+        PoLineDetail(line=1, item_num="DEMO-2001", description="Kartonnen doos 40x30x20", ordered=5000, received=5000,
+                     unit="ST", price=0.52),
+    ]),
+}

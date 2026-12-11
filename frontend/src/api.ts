@@ -387,7 +387,7 @@ export const createUser = (email: string, name: string, password: string) =>
   request<User>('/api/users', json('POST', { email, name, password }))
 
 // ---- Functies en dashboard ----
-export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen' | 'archief' | `afd_${string}`
+export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen' | 'archief' | 'facturen' | `afd_${string}`
 export type Features = Record<FeatureKey, boolean>
 export const myFeatures = () => request<Features>('/api/features/me')
 export type FeatureMatrix = {
@@ -799,3 +799,158 @@ export const updateDelivery = (
   id: number,
   data: Partial<Pick<Delivery, 'status' | 'day' | 'start' | 'gate_id' | 'pallets' | 'containers' | 'remark'>> & { force?: boolean },
 ) => request<Delivery>(`/api/leveringen/${id}`, json('PUT', data))
+
+// ---- Aankoopfacturen goedkeuren (Boekhouding) ----
+export type InvoiceStatus = 'niet_herkend' | 'te_keuren' | 'op_wacht' | 'goedgekeurd' | 'ingeboekt' | 'geweigerd'
+export type InvoiceSummary = {
+  id: number
+  source: 'peppol' | 'pdf'
+  doc_type: 'factuur' | 'creditnota'
+  status: InvoiceStatus
+  supplier_num: string
+  supplier_name: string
+  invoice_number: string
+  invoice_date: string | null
+  due_date: string | null
+  currency: string
+  total_excl: number | null
+  total_incl: number | null
+  po_num: string
+  kind: 'goederen' | 'diensten'
+  differences: number
+  lines: number
+  received_at: string
+  remark: string
+  approver: string | null
+  on_behalf_of: string | null
+  approved_by: string
+  approved_at: string | null
+  hold_by: string
+  hold_at: string | null
+  booking_number: string
+  booked_by: string
+  booked_at: string | null
+  has_pdf: boolean
+  mail_from: string
+  mail_subject: string
+}
+export type InvoiceLine = {
+  id: number
+  position: number
+  description: string
+  item_num: string
+  supplier_item_num: string
+  quantity: number | null
+  unit: string
+  unit_price: number | null
+  amount: number | null
+  po_num: string
+  po_line: number | null
+  ordered: number | null
+  received: number | null
+  po_price: number | null
+  match: '' | 'ok' | 'verschil'
+  match_note: string
+  project: string
+}
+export type InvoiceDetail = InvoiceSummary & {
+  supplier_vat: string
+  total_vat: number | null
+  payment_ref: string
+  lines_detail: InvoiceLine[]
+  events: { user: string; action: string; text: string; at: string }[]
+  can_approve: boolean
+  can_release: boolean
+  can_book: boolean
+  can_edit: boolean
+  can_edit_project: boolean
+}
+export type MyInvoices = {
+  tiles: { to_approve: number; with_difference: number; on_hold: number }
+  replacing: string[]
+  my_substitute: { name: string; date_to: string } | null
+  invoices: InvoiceSummary[]
+  is_booker: boolean
+}
+export type InvoiceOverview = {
+  tiles: { to_book: number; to_book_amount: number; waiting: number; on_hold: number; unrecognised: number; no_approver: number }
+  to_book: InvoiceSummary[]
+  on_hold: InvoiceSummary[]
+  unrecognised: InvoiceSummary[]
+  waiting_per_approver: { approver: string; count: number }[]
+  results: InvoiceSummary[] | null
+  mailbox: { configured: boolean; last_run: string | null; last_error: string; last_result: string }
+}
+export type InvoiceKind = 'auto' | 'goederen' | 'diensten'
+export type InvoiceSupplierSetting = {
+  supplier_num: string
+  supplier_name: string
+  kind: InvoiceKind
+  approver_id: number | null
+  approver: string | null
+  booker_id: number | null
+  booker: string | null
+}
+export type Substitute = {
+  id: number
+  approver_id: number
+  approver: string
+  substitute_id: number
+  substitute: string
+  date_from: string
+  date_to: string
+  created_by: string
+  active: boolean
+  can_edit: boolean
+}
+export type InvoiceHeader = Partial<{
+  supplier_num: string
+  supplier_name: string
+  invoice_number: string
+  doc_type: 'factuur' | 'creditnota'
+  invoice_date: string | null
+  due_date: string | null
+  total_excl: number | null
+  total_vat: number | null
+  total_incl: number | null
+  po_num: string
+}>
+export type InvoiceLineIn = { description: string; item_num: string; quantity: number | null; unit_price: number | null; amount: number | null; po_line: number | null }
+
+export const myInvoices = () => request<MyInvoices>('/api/facturen/mijn')
+export const invoiceCounter = () => request<{ to_approve: number }>('/api/facturen/teller')
+export const getInvoice = (id: number) => request<InvoiceDetail>(`/api/facturen/${id}`)
+export const openInvoicePdf = (id: number) => openInTab(`/api/facturen/${id}/pdf`)
+export const setInvoiceProject = (id: number, lineId: number, project: string) =>
+  request<{ ok: boolean }>(`/api/facturen/${id}/lijnen/${lineId}`, json('PUT', { project }))
+export const approveInvoice = (id: number, remark: string) => request<InvoiceDetail>(`/api/facturen/${id}/goedkeuren`, json('POST', { remark }))
+export const holdInvoice = (id: number, remark: string) => request<InvoiceDetail>(`/api/facturen/${id}/op-wacht`, json('POST', { remark }))
+export const releaseInvoice = (id: number) => request<InvoiceDetail>(`/api/facturen/${id}/vrijgeven`, json('POST', {}))
+export const bookInvoice = (id: number, booking_number: string) =>
+  request<InvoiceDetail>(`/api/facturen/${id}/inboeken`, json('POST', { booking_number }))
+export const rejectInvoice = (id: number, remark: string) => request<InvoiceDetail>(`/api/facturen/${id}/weigeren`, json('POST', { remark }))
+export const editInvoice = (id: number, data: InvoiceHeader) => request<InvoiceDetail>(`/api/facturen/${id}`, json('PUT', data))
+export const setInvoiceLines = (id: number, lines: InvoiceLineIn[]) => request<InvoiceDetail>(`/api/facturen/${id}/lijnen`, json('PUT', lines))
+export const invoiceOverview = (status = '', q = '') =>
+  request<InvoiceOverview>(`/api/facturen?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`)
+export async function uploadInvoice(file: File): Promise<InvoiceDetail> {
+  const body = new FormData()
+  body.append('file', file)
+  return request<InvoiceDetail>('/api/facturen/opladen', { method: 'POST', body })
+}
+export const fetchInvoiceMailbox = () => request<{ result: string }>('/api/facturen/mailbox/ophalen', { method: 'POST' })
+export const invoiceSupplierSettings = () =>
+  request<{ suppliers: InvoiceSupplierSetting[]; without_setting: { supplier_num: string; supplier_name: string }[] }>(
+    '/api/facturen/instellingen/leveranciers',
+  )
+export const saveInvoiceSupplier = (num: string, data: { supplier_name: string; kind: InvoiceKind; approver_id: number | null; booker_id: number | null }) =>
+  request<{ ok: boolean }>(`/api/facturen/instellingen/leveranciers/${encodeURIComponent(num)}`, json('PUT', data))
+export const deleteInvoiceSupplier = (num: string) =>
+  request<{ ok: boolean }>(`/api/facturen/instellingen/leveranciers/${encodeURIComponent(num)}`, { method: 'DELETE' })
+export const invoiceUsers = () => request<{ id: number; name: string }[]>('/api/facturen/instellingen/gebruikers')
+export const substitutes = () => request<Substitute[]>('/api/facturen/instellingen/vervanging')
+export const addSubstitute = (data: { approver_id: number; substitute_id: number; date_from: string; date_to: string }) =>
+  request<{ id: number }>('/api/facturen/instellingen/vervanging', json('POST', data))
+export const deleteSubstitute = (id: number) => request<{ ok: boolean }>(`/api/facturen/instellingen/vervanging/${id}`, { method: 'DELETE' })
+export const invoiceErpSuppliers = (q: string) =>
+  request<SupplierSummary[]>(`/api/facturen/instellingen/erp-leveranciers?q=${encodeURIComponent(q)}`)

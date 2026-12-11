@@ -72,6 +72,10 @@ export default function Dashboard({ features, onOpen }: { features: api.Features
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<api.GroupCount | null>(null)
+  const [toApprove, setToApprove] = useState<number | null>(null)
+  useEffect(() => {
+    if (features.facturen) api.invoiceCounter().then((c) => setToApprove(c.to_approve), () => setToApprove(null))
+  }, [features.facturen])
 
   async function load(refresh = false) {
     setBusy(true)
@@ -106,6 +110,13 @@ export default function Dashboard({ features, onOpen }: { features: api.Features
       {error && <p className="error">{error}</p>}
       {!tiles && !error && <p className="muted">Laden… (de eerste keer leest de app alle artikels uit het ERP)</p>}
       <div className="tiles">
+        {!!toApprove && (
+          <button className="tile" onClick={() => onOpen('facturen')}>
+            <span className="muted small">Te goedkeuren facturen</span>
+            <span className="big">{toApprove}</span>
+            <span className="muted small">klik om te openen</span>
+          </button>
+        )}
         {zOk && (
           <div className="tile">
             <span className="muted small">Artikels zonder DoC</span>

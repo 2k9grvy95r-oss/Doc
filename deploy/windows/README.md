@@ -137,6 +137,52 @@ Zet nooit poort 8000 (het interne ACE Portaal) open. Draai het leveranciersdeel 
 Een reverse proxy (bv. Caddy) zorgt voor HTTPS en stuurt een publieke naam door naar `127.0.0.1:8001`; de
 Stormshield stuurt poort 443 van het publieke adres door naar die proxy.
 
+## 4f. Facturen goedkeuren (Boekhouding)
+
+Na het bijwerken (stap 5) staat **Facturen** in het menu. Iedereen kan er de facturen goedkeuren die voor hem
+klaarstaan (functie "Facturen goedkeuren"); wie de afdeling Boekhouding heeft, ziet ook **Inboeken** en
+**Instellingen**.
+
+1. **Facturen > Instellingen**: zoek elke leverancier in Adequat en kies de goedkeurder, de inboeker en het type
+   (automatisch: met een bestelbon uit Adequat is het goederen, anders diensten). Een collega staat pas in de lijst
+   nadat die één keer aangemeld heeft.
+2. Zonder mailbox kan je facturen al testen met **Inboeken > Factuur opladen** (Peppol-XML of pdf).
+
+### De facturenmailbox koppelen (Microsoft 365)
+
+De app leest de mailbox alleen (ze verplaatst of wist niets) en kijkt elke 10 minuten. Een beheerder van
+Microsoft 365 doet één keer:
+
+1. entra.microsoft.com > **App-registraties** > **Nieuwe registratie**, naam "ACE Portaal facturen".
+   Noteer de **Toepassings-id (client)** en de **Map-id (tenant)**.
+2. **API-machtigingen** > Toevoegen > Microsoft Graph > **Toepassingsmachtigingen** > `Mail.Read`, daarna
+   **Beheerderstoestemming verlenen**.
+3. **Certificaten en geheimen** > Nieuw clientgeheim. Kopieer de waarde meteen (ze wordt maar één keer getoond).
+4. Beperk de app tot de facturenmailbox, anders mag ze alle mailboxen lezen. In Exchange Online PowerShell:
+
+   ```powershell
+   Connect-ExchangeOnline
+   New-ApplicationAccessPolicy -AppId <client-id> -PolicyScopeGroupId facturen@acepackaging.be -AccessRight RestrictAccess -Description "ACE Portaal facturen"
+   Test-ApplicationAccessPolicy -AppId <client-id> -Identity facturen@acepackaging.be
+   ```
+
+5. In `backend\.env` op de server (typ het geheim zelf, nooit in een chat):
+
+   ```
+   GRAPH_TENANT_ID=<map-id>
+   GRAPH_CLIENT_ID=<client-id>
+   GRAPH_CLIENT_SECRET=<geheim>
+   INVOICE_MAILBOX=facturen@acepackaging.be
+   ```
+
+   Optioneel: `INVOICE_MAIL_FOLDER` (standaard `inbox`), `INVOICE_MAIL_DAYS` (hoeveel dagen terug, standaard 30)
+   en `INVOICE_POLL_MINUTES` (standaard 10).
+6. `nssm restart DocApp`. In **Facturen > Inboeken** staat wanneer de mailbox laatst gelezen is; met
+   **Mailbox nu lezen** kan het meteen.
+
+Een Peppol-mail met XML wordt volledig gelezen (leverancier via btw-nummer, lijnen, bestelbon, pdf). Een mail met
+alleen een pdf komt bij **Niet herkend**: de inboeker vult leverancier, nummer, bedrag en bestelbon aan.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell

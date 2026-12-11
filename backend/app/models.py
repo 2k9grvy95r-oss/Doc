@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -539,3 +539,140 @@ class Delivery(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     unloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------- Aankoopfacturen goedkeuren (afdeling Boekhouding) ----------
+
+
+class InvoiceSupplier(Base):
+    """Per leverancier: wie de facturen goedkeurt en inboekt, en of het goederen of diensten zijn."""
+
+    __tablename__ = "invoice_suppliers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    supplier_num: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), default="")
+    kind: Mapped[str] = mapped_column(String(10), default="auto")  # auto, goederen, diensten
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    booker_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class InvoiceSubstitute(Base):
+    """Vervanging tijdens verlof: van..tot en met staan de facturen van de goedkeurder ook bij de vervanger."""
+
+    __tablename__ = "invoice_substitutes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    approver_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    substitute_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    date_from: Mapped[date] = mapped_column(Date)
+    date_to: Mapped[date] = mapped_column(Date)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PurchaseInvoice(Base):
+    """Een aankoopfactuur of creditnota uit de mailbox (Peppol-XML of pdf) of manueel opgeladen.
+
+    status: niet_herkend (leverancier onbekend), te_keuren, op_wacht, goedgekeurd (klaar om in te boeken),
+    ingeboekt (boekingsnummer ingevuld), geweigerd (geen factuur voor ACE / dubbel).
+    """
+
+    __tablename__ = "purchase_invoices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(10), default="pdf")  # peppol, pdf
+    doc_type: Mapped[str] = mapped_column(String(10), default="factuur")  # factuur, creditnota
+    mail_id: Mapped[str] = mapped_column(String(500), default="", index=True)
+    mail_from: Mapped[str] = mapped_column(String(255), default="")
+    mail_subject: Mapped[str] = mapped_column(String(500), default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    supplier_num: Mapped[str] = mapped_column(String(20), default="", index=True)
+    supplier_name: Mapped[str] = mapped_column(String(255), default="")
+    supplier_vat: Mapped[str] = mapped_column(String(40), default="")
+    invoice_number: Mapped[str] = mapped_column(String(100), default="", index=True)
+    invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    total_excl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_vat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_incl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    po_num: Mapped[str] = mapped_column(String(50), default="")
+    payment_ref: Mapped[str] = mapped_column(String(100), default="")  # gestructureerde mededeling
+    kind: Mapped[str] = mapped_column(String(10), default="diensten")  # goederen, diensten
+    status: Mapped[str] = mapped_column(String(15), default="te_keuren", index=True)
+    remark: Mapped[str] = mapped_column(Text, default="")
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hold_by: Mapped[str] = mapped_column(String(255), default="")
+    hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    booking_number: Mapped[str] = mapped_column(String(50), default="")
+    booked_by: Mapped[str] = mapped_column(String(255), default="")
+    booked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pdf_sha: Mapped[str] = mapped_column(String(64), default="")  # leesbare factuur (pdf) in de archiefmap
+    pdf_name: Mapped[str] = mapped_column(String(255), default="")
+    xml_sha: Mapped[str] = mapped_column(String(64), default="")  # Peppol-XML in de archiefmap
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    lines: Mapped[list["PurchaseInvoiceLine"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="PurchaseInvoiceLine.position"
+    )
+    events: Mapped[list["InvoiceEvent"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceEvent.id"
+    )
+
+
+class PurchaseInvoiceLine(Base):
+    """Factuurlijn, met (bij goederen) de vergelijking met bestelbon en ontvangst, en het project."""
+
+    __tablename__ = "purchase_invoice_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("purchase_invoices.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    item_num: Mapped[str] = mapped_column(String(50), default="")  # ACE-artikel (koper) of gevonden via bestelbon
+    supplier_item_num: Mapped[str] = mapped_column(String(100), default="")
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    unit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
+    po_num: Mapped[str] = mapped_column(String(50), default="")
+    po_line: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ordered: Mapped[float | None] = mapped_column(Float, nullable=True)
+    received: Mapped[float | None] = mapped_column(Float, nullable=True)
+    po_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    match: Mapped[str] = mapped_column(String(10), default="")  # ok, verschil, leeg = niet vergeleken (diensten)
+    match_note: Mapped[str] = mapped_column(Text, default="")
+    project: Mapped[str] = mapped_column(String(255), default="")
+
+    invoice: Mapped[PurchaseInvoice] = relationship(back_populates="lines")
+
+
+class InvoiceEvent(Base):
+    """Logboek per factuur: binnengekomen, goedgekeurd, op wacht, vrijgegeven, ingeboekt, ..."""
+
+    __tablename__ = "invoice_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("purchase_invoices.id", ondelete="CASCADE"), index=True)
+    user: Mapped[str] = mapped_column(String(255))
+    action: Mapped[str] = mapped_column(String(30))
+    text: Mapped[str] = mapped_column(Text, default="")
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    invoice: Mapped[PurchaseInvoice] = relationship(back_populates="events")
+
+
+class InvoiceMail(Base):
+    """Mails uit de facturenmailbox die al verwerkt zijn (de app leest de mailbox alleen)."""
+
+    __tablename__ = "invoice_mails"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(500), unique=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result: Mapped[str] = mapped_column(Text, default="")
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
