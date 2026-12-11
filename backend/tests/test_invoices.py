@@ -115,6 +115,15 @@ def test_approver_flow_with_difference_hold_release_and_booking(client, admin_he
     found = client.get("/api/facturen?q=2026-04412", headers=admin_headers).json()["results"]
     assert [x["id"] for x in found] == [inv["id"]]
 
+    # Na inboeken staat de factuur in het archief, vindbaar op artikel, omschrijving en factuurgegevens.
+    doc_id = r.json()["archive_doc_id"]
+    assert doc_id
+    for q in ("DEMO-1002", "PET film", "2026-04412", "Proef X", "4500231", "2026-88412"):
+        hits = client.get("/api/archive/docs", params={"q": q}, headers=admin_headers).json()["items"]
+        assert [h["id"] for h in hits] == [doc_id], q
+    doc = client.get("/api/archive/docs", params={"kind": "artikel", "key": "DEMO-1001"}, headers=admin_headers).json()
+    assert doc["items"][0]["doc_type"] == "factuur" and doc["items"][0]["department"] == "boekhouding"
+
 
 def test_substitute_sees_and_approves_during_leave(client, admin_headers, setup):
     inv = upload(client, admin_headers, ubl(po="")).json()

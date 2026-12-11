@@ -617,6 +617,7 @@ class PurchaseInvoice(Base):
     # Pdf zonder Peppol: door de AI gelezen. "", bezig, handmatig (Claude Desktop), klaar, fout.
     ai_status: Mapped[str] = mapped_column(String(10), default="")
     ai_note: Mapped[str] = mapped_column(Text, default="")  # twijfels van de AI of de foutmelding
+    archive_doc_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # na inboeken in het archief
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     lines: Mapped[list["PurchaseInvoiceLine"]] = relationship(

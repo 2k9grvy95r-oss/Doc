@@ -507,7 +507,12 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
           <button disabled={busy}>Ingeboekt</button>
         </form>
       )}
-      {inv.booking_number && <p className="small">Boekingsnummer: {inv.booking_number}</p>}
+      {inv.booking_number && (
+        <p className="small">
+          Boekingsnummer: {inv.booking_number}
+          {inv.archive_doc_id && ' · staat in het Archief (soort Factuur, afdeling Boekhouding): zoek er op artikel, omschrijving of factuurgegevens'}
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       <details>
         <summary className="muted small">Logboek</summary>
