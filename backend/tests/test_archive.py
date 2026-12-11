@@ -213,3 +213,16 @@ def test_suggestions_for_typos():
     assert suggest_key("ZKk0118.jpg", known) == "ZK0118"
     assert key_from_name("PA0375_.jpg", known) == "PA0375"
     assert suggest_key("HY00848.jpg", known) is None
+
+
+def test_same_name_and_identical_version(client, user_headers):
+    r = _upload(client, user_headers, [("Fiche PP.pdf", b"%PDF-1.4 v1")], doc_type="technische_fiche")
+    doc = r.json()[0]
+    m = client.post("/api/archive/same-name", headers=user_headers, json={"names": ["fiche pp.pdf", "ander.pdf"]}).json()
+    assert list(m) == ["fiche pp.pdf"] and m["fiche pp.pdf"][0]["id"] == doc["id"]
+    same = client.post(f"/api/archive/docs/{doc['id']}/versions", headers=user_headers,
+                       files={"file": ("Fiche PP.pdf", b"%PDF-1.4 v1")})
+    assert same.status_code == 201 and len(same.json()["versions"]) == 1
+    new = client.post(f"/api/archive/docs/{doc['id']}/versions", headers=user_headers,
+                      files={"file": ("Fiche PP.pdf", b"%PDF-1.4 v2")})
+    assert [v["version"] for v in new.json()["versions"]] == [2, 1]

@@ -1012,6 +1012,8 @@ export type FolderImport = {
   errors: string[]
   failed: string
 }
+export type SameName = { id: number; title: string; doc_type: string; version: number; links: string[] }
+export const sameName = (names: string[]) => request<Record<string, SameName[]>>('/api/archive/same-name', json('POST', { names }))
 export const matchNames = (kind: string, names: string[]) =>
   request<{ checked: boolean; keys: Record<string, string | null>; suggestions: Record<string, string | null> }>('/api/archive/match-names', json('POST', { kind, names }))
 export const folderImportStatus = () => request<FolderImport>('/api/archive/import-folder')

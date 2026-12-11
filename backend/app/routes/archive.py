@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -150,6 +151,36 @@ def known_numbers(kind: str, erp: ErpSource) -> dict[str, str] | None:
     except ErpError:
         return None
     return {re.sub(r"\s+", "", num).upper(): num.strip() for num, _ in index if num and num.strip()}
+
+
+class SameNameIn(BaseModel):
+    names: list[str] = Field(max_length=5000)
+
+
+@router.post("/same-name")
+def same_name(data: SameNameIn, db: Session = Depends(get_db), user: User = Depends(member)):
+    """Documenten waarvan de laatste versie dezelfde bestandsnaam heeft (hoofdletters tellen niet),
+    zodat de gebruiker kan kiezen: nieuwe versie of apart document."""
+    wanted = {n.strip().lower(): n for n in data.names if n.strip()}
+    if not wanted:
+        return {}
+    latest = (select(ArchiveVersion.doc_id, func.max(ArchiveVersion.version).label("v"))
+              .group_by(ArchiveVersion.doc_id).subquery())
+    query = (select(ArchiveDoc, ArchiveVersion)
+             .join(latest, latest.c.doc_id == ArchiveDoc.id)
+             .join(ArchiveVersion, (ArchiveVersion.doc_id == ArchiveDoc.id) & (ArchiveVersion.version == latest.c.v))
+             .where(ArchiveDoc.deleted.is_(False), func.lower(ArchiveVersion.filename).in_(list(wanted)))
+             .order_by(ArchiveDoc.updated_at.desc()))
+    allowed = visible_departments(db, user)
+    if allowed is not None:
+        query = query.where(ArchiveDoc.department.in_(["", *sorted(allowed)]))
+    out: dict[str, list[dict]] = {}
+    for d, v in db.execute(query).all():
+        hits = out.setdefault(wanted[v.filename.lower()], [])
+        if len(hits) < 5:
+            hits.append({"id": d.id, "title": d.title, "doc_type": d.doc_type, "version": v.version,
+                         "links": [f"{x.kind} {x.key}" for x in d.links]})
+    return out
 
 
 class MatchIn(BaseModel):
@@ -320,6 +351,9 @@ async def new_version(doc_id: int, file: UploadFile = File(...), db: Session = D
                       user: User = Depends(member)):
     d = _get(db, doc_id, user)
     name, content = await _read(file)
+    if d.versions and d.versions[0].sha256 == hashlib.sha256(content).hexdigest():
+        # Exact hetzelfde bestand als de laatste versie: geen nieuwe versie.
+        return _detail(db, d)
     v = add_version(db, d, name, content, user.name)
     audit(db, user.name, "nieuwe versie", d.id, f"versie {v.version}: {name}")
     db.commit()

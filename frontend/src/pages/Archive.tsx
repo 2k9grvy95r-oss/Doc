@@ -129,6 +129,8 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
   const [linkFrom, setLinkFrom] = useState('')
   const [unknown, setUnknown] = useState<string[] | null>(null)
   const [nameKeys, setNameKeys] = useState<Record<string, string>>({})
+  const [existing, setExisting] = useState<Record<string, api.SameName[]> | null>(null)
+  const [versionOf, setVersionOf] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const subs = new Set(files.map(subfolder).filter(Boolean))
@@ -136,34 +138,52 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    await proceed()
+  }
+
+  /** Stap voor stap: eerst vragen bij namen die al in het archief staan, dan bij onbekende artikelnummers, dan opladen. */
+  async function proceed() {
     setError('')
-    // Bij twijfel vragen: namen die geen gekend artikel zijn, eerst tonen.
-    if (from === 'naam' && unknown === null) {
-      try {
-        const m = await api.matchNames(linkKind, files.map((f) => f.name))
-        const missing = files.map((f) => f.name).filter((n) => !m.keys[n])
+    try {
+      if (existing === null) {
+        const found = await api.sameName(files.map((f) => f.name))
+        setExisting(found)
+        if (Object.keys(found).length) {
+          setVersionOf(Object.fromEntries(Object.entries(found).map(([n, hits]) => [n, String(hits[0].id)])))
+          return
+        }
+      }
+      const rest = files.filter((f) => !versionOf[f.name])
+      if (from === 'naam' && unknown === null && rest.length) {
+        const m = await api.matchNames(linkKind, rest.map((f) => f.name))
+        const missing = rest.map((f) => f.name).filter((n) => !m.keys[n])
         if (m.checked && missing.length) {
           setNameKeys(Object.fromEntries(missing.map((n) => [n, m.suggestions[n] ?? ''])))
           setUnknown(missing)
           return
         }
-      } catch (err) {
-        setError(errorText(err, 'Controle van de namen mislukt'))
-        return
       }
+      await upload(rest)
+    } catch (err) {
+      setError(errorText(err, 'Controle van de namen mislukt'))
     }
-    await upload()
   }
 
-  async function upload() {
-    // Per submap opladen (elk met zijn eigen koppeling), in stukken van 50 bestanden.
-    const groups = new Map<string, File[]>()
-    files.forEach((f) => {
-      const k = from === 'map' ? subfolder(f) : ''
-      groups.set(k, [...(groups.get(k) ?? []), f])
-    })
+  async function upload(rest: File[]) {
     let done = 0
     try {
+      // Nieuwe versies van bestaande documenten (een identiek bestand wordt geen nieuwe versie).
+      for (const f of files.filter((x) => versionOf[x.name])) {
+        setBusy(`Bezig… ${done} van ${files.length}`)
+        await api.newArchiveVersion(Number(versionOf[f.name]), f)
+        done += 1
+      }
+      // De rest per submap opladen (elk met zijn eigen koppeling), in stukken van 50 bestanden.
+      const groups = new Map<string, File[]>()
+      rest.forEach((f) => {
+        const k = from === 'map' ? subfolder(f) : ''
+        groups.set(k, [...(groups.get(k) ?? []), f])
+      })
       for (const [sub, group] of groups) {
         const own = sub ? [...links.filter((l) => !(l.kind === linkKind && l.key === sub)), { kind: linkKind, key: sub.slice(0, 100), label: '' }] : links
         for (let i = 0; i < group.length; i += 50) {
@@ -179,6 +199,8 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
       setBusy('')
     }
   }
+
+  const sameNames = existing ? Object.keys(existing) : []
 
   return (
     <form className="card stack upload-panel" onSubmit={submit}>
@@ -228,6 +250,34 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
         <LinksEditor meta={meta} links={links} onChange={setLinks} />
       </div>
       {error && <p className="error">{error}</p>}
+      {sameNames.length > 0 && existing && (
+        <div className="card stack question">
+          <strong>
+            {sameNames.length === 1 ? 'Er staat al een document' : `Er staan al ${sameNames.length} documenten`} met dezelfde bestandsnaam in het archief
+          </strong>
+          <span className="small">Kies per bestand: een nieuwe versie van dat document (de vorige versie blijft bewaard) of een apart document. Een identiek bestand wordt geen nieuwe versie.</span>
+          <table className="small">
+            <tbody>
+              {sameNames.slice(0, 200).map((n) => (
+                <tr key={n} className="static">
+                  <td>{n}</td>
+                  <td>
+                    <select value={versionOf[n] ?? ''} onChange={(e) => setVersionOf({ ...versionOf, [n]: e.target.value })}>
+                      {existing[n].map((h) => (
+                        <option key={h.id} value={String(h.id)}>
+                          nieuwe versie van "{h.title}" (nu versie {h.version}
+                          {h.links.length ? `, ${h.links.slice(0, 2).join(', ')}` : ''})
+                        </option>
+                      ))}
+                      <option value="">apart document</option>
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {unknown && (
         <div className="card stack question">
           <strong>
@@ -236,7 +286,7 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
           <span className="small">Vul het juiste nummer in (een voorstel staat al ingevuld) of laat het leeg: dan komt het bestand zonder koppeling in het archief. De andere bestanden worden gewoon gekoppeld.</span>
           <UnknownNames names={unknown} keys={nameKeys} onChange={setNameKeys} />
           <div className="buttons">
-            <button type="button" disabled={!!busy} onClick={() => upload()}>
+            <button type="button" disabled={!!busy} onClick={() => proceed()}>
               {busy || 'Opladen'}
             </button>
             <button type="button" className="link" onClick={() => setUnknown(null)} disabled={!!busy}>
@@ -246,7 +296,7 @@ function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.Arch
         </div>
       )}
       <div className="buttons">
-        <button disabled={!!busy || !docType || !!unknown}>{busy || 'Opladen'}</button>
+        <button disabled={!!busy || !docType || !!unknown}>{busy || (existing === null ? 'Opladen' : 'Verder')}</button>
         <button type="button" className="link" onClick={onCancel} disabled={!!busy}>
           Annuleren
         </button>
