@@ -145,11 +145,15 @@ def test_import_folder_from_screen(client, admin_headers, user_headers, tmp_path
     assert bad.status_code == 400 and "vindt de map" in bad.json()["detail"]
     r = client.post("/api/archive/import-folder", headers=admin_headers, json=body)
     assert r.status_code == 202, r.text
-    for _ in range(100):
-        state = client.get("/api/archive/import-folder", headers=admin_headers).json()
-        if not state["running"]:
+    # Wachten zonder verzoeken: de testdatabank is één gedeelde SQLite-verbinding, en een verzoek
+    # tijdens de overzetting zou die tegelijk met de achtergrondtaak gebruiken.
+    from app.routes import archive as archive_routes
+
+    for _ in range(200):
+        if not archive_routes._import_state.running:
             break
         time.sleep(0.05)
+    state = client.get("/api/archive/import-folder", headers=admin_headers).json()
     assert (state["new"], state["errors"], state["failed"], state["skipped"]) == (2, [], "", []), state
     docs = client.get("/api/archive/docs", headers=admin_headers, params={"kind": "klant", "key": "1200"}).json()
     assert [d["title"] for d in docs["items"]] == ["CMR 1"]
