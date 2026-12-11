@@ -1,10 +1,15 @@
-"""Dashboard: tegels per functie; enkel de functies die voor de gebruiker aan staan."""
+"""Dashboard: tegels per functie; enkel de functies die voor de gebruiker aan staan.
 
+Daarnaast het eigen dashboard: welke tegels een gebruiker gekozen heeft en in welke volgorde.
+"""
+
+import json
 import threading
 import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,7 +18,7 @@ from ..db import get_db
 from ..erp import ErpSource, get_erp
 from ..erp.base import ErpError
 from ..features import effective, require_feature
-from ..models import Dossier, DossierItem, Question, Regulation, SupplierDoc, User
+from ..models import Dossier, DossierItem, Question, Regulation, SupplierDoc, User, UserDashboard
 from ..security import get_current_user
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -72,8 +77,10 @@ def dashboard(
     refresh: bool = False,
     db: Session = Depends(get_db),
     erp: ErpSource = Depends(get_erp),
-    user: User = Depends(require_feature("dashboard")),
+    user: User = Depends(get_current_user),
 ):
+    """Kerncijfers voor het eigen dashboard en het afdelingsdashboard Kwaliteit; elk cijfer enkel
+    als de functie erachter aan staat."""
     allowed = effective(db, user)
     tiles: dict = {}
     if allowed["zonder_doc"]:
@@ -118,3 +125,36 @@ def without_doc_items(
         "total": len(nums),
         "items": [{"item_num": n, "description": descriptions.get(n, "")} for n in nums[:limit]],
     }
+
+
+class LayoutIn(BaseModel):
+    layout: list[str] = Field(max_length=60)
+
+
+@router.get("/mijn")
+def my_layout(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """De tegels van mijn dashboard; null = nog niets gekozen (de app toont dan de standaardtegels)."""
+    row = db.get(UserDashboard, user.id)
+    if row is None:
+        return {"layout": None}
+    try:
+        layout = [str(x) for x in json.loads(row.layout or "[]")]
+    except ValueError:
+        layout = []
+    return {"layout": layout}
+
+
+@router.put("/mijn")
+def save_layout(data: LayoutIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    layout: list[str] = []
+    for key in data.layout:
+        key = key.strip()[:40]
+        if key and key not in layout:
+            layout.append(key)
+    row = db.get(UserDashboard, user.id)
+    if row is None:
+        db.add(UserDashboard(user_id=user.id, layout=json.dumps(layout)))
+    else:
+        row.layout = json.dumps(layout)
+    db.commit()
+    return {"layout": layout}

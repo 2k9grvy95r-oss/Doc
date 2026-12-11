@@ -11,13 +11,19 @@ const PATHS = {
   beheer: 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
   afmelden: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   zoeken: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M21 21l-5-5',
+  ster: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
+  sluiten: 'M6 6l12 12M18 6L6 18',
+  links: 'M15 5l-7 7 7 7',
+  rechts: 'M9 5l7 7-7 7',
+  slepen: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
+  aanpassen: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 } as const
 
 export type IconName = keyof typeof PATHS
 
-export default function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+export default function Icon({ name, size = 18, filled = false }: { name: IconName; size?: number; filled?: boolean }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   )

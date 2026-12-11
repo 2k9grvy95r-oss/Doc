@@ -66,3 +66,14 @@ def test_features_per_group_and_user(client, session_factory, admin_headers):
     client.put("/api/features/group", json={"group": "*", "feature": "zonder_doc", "enabled": False}, headers=admin_headers)
     assert "zonder_doc" not in client.get("/api/dashboard", headers=aankoop).json()
     assert client.delete("/api/features/group/kwaliteit", headers=admin_headers).status_code == 200
+
+
+def test_own_dashboard_layout_is_saved_per_user(client, user_headers, admin_headers):
+    assert client.get("/api/dashboard/mijn", headers=user_headers).json() == {"layout": None}
+    r = client.put("/api/dashboard/mijn", headers=user_headers, json={"layout": ["kw_vragen", "fact_te_keuren", "kw_vragen", " "]})
+    assert r.json() == {"layout": ["kw_vragen", "fact_te_keuren"]}
+    assert client.get("/api/dashboard/mijn", headers=user_headers).json() == {"layout": ["kw_vragen", "fact_te_keuren"]}
+    # Een andere gebruiker heeft zijn eigen dashboard.
+    assert client.get("/api/dashboard/mijn", headers=admin_headers).json() == {"layout": None}
+    client.put("/api/dashboard/mijn", headers=user_headers, json={"layout": []})
+    assert client.get("/api/dashboard/mijn", headers=user_headers).json() == {"layout": []}

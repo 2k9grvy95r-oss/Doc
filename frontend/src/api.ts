@@ -1025,3 +1025,7 @@ export type SearchKind = 'artikel' | 'document' | 'factuur' | 'dossier'
 export type SearchHit = { id: string | number; title: string; sub: string }
 export type SearchResult = { groups: { kind: SearchKind; label: string; items: SearchHit[] }[]; warnings: string[] }
 export const quickSearch = (q: string, signal?: AbortSignal) => request<SearchResult>(`/api/zoeken?q=${encodeURIComponent(q)}`, { signal })
+
+// ---------- eigen dashboard ----------
+export const getMyLayout = () => request<{ layout: string[] | null }>('/api/dashboard/mijn')
+export const saveMyLayout = (layout: string[]) => request<{ layout: string[] }>('/api/dashboard/mijn', json('PUT', { layout }))

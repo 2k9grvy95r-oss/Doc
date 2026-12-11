@@ -680,3 +680,13 @@ class InvoiceMail(Base):
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result: Mapped[str] = mapped_column(Text, default="")
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UserDashboard(Base):
+    """Het eigen dashboard van een gebruiker: de gekozen tegels en blokken in zijn volgorde."""
+
+    __tablename__ = "user_dashboards"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    layout: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst met tegel-id's
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

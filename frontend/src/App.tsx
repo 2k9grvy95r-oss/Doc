@@ -6,12 +6,13 @@ import Templates from './pages/Templates'
 import Admin from './pages/Admin'
 import Archive from './pages/Archive'
 import Planning from './pages/Planning'
-import Dashboard from './pages/Dashboard'
+import Dashboard, { DeptDashboard } from './pages/Dashboard'
 import Deliveries from './pages/Deliveries'
 import Invoices from './pages/Invoices'
 import Icon, { type IconName } from './Icon'
 import { go, usePath } from './nav'
 import QuickSearch from './QuickSearch'
+import { DEPARTMENTS, forgetLayout, widgetsFor, type DeptKey } from './widgets'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -73,6 +74,9 @@ const PAGES: PageDef[] = [
 ]
 
 // Oude adressen van voor de vernieuwing blijven werken.
+// Een klik op het kopje van een afdeling opent haar dashboard.
+const GROUP_DEPT: Record<string, DeptKey> = { Boekhouding: 'boekhouding', Productie: 'productie', Magazijn: 'magazijn', Kwaliteit: 'kwaliteit' }
+
 const ALIASES: Record<string, Page> = { archive: 'archief', regulations: 'regelgeving', templates: 'sjablonen', admin: 'beheer' }
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -128,12 +132,16 @@ export default function App() {
   const wanted = ALIASES[path[0] ?? ''] ?? (path[0] as Page | undefined)
   const current = visible.find((p) => p.key === wanted)
   const page = current?.key
+  const ctx = features && user ? { features, user } : null
+  const deptsWithTiles = new Set(ctx ? DEPARTMENTS.filter((d) => widgetsFor(ctx, d.key).length).map((d) => d.key) : [])
+  const dept = path[0] === 'afdeling' && deptsWithTiles.has(path[1] as DeptKey) ? (path[1] as DeptKey) : null
+  const deptLabel = DEPARTMENTS.find((d) => d.key === dept)?.label
 
   // Een onbekend of niet toegelaten adres: naar de eerste pagina die voor jou aan staat.
   useEffect(() => {
     if (!features || !user) return
     if (wanted && ALIASES[path[0] ?? ''] && current) go('/' + current.key, true)
-    else if (!current && visible[0]) go('/' + visible[0].key, true)
+    else if (!current && !dept && visible[0]) go('/' + visible[0].key, true)
   })
 
   if (checking) return null
@@ -162,7 +170,24 @@ export default function App() {
         <nav className="app-nav" aria-label="Hoofdmenu">
           {groups.map((g) => (
             <div key={g.name} className="app-nav-group">
-              {groups.length > 1 && <div className="app-nav-head">{g.name}</div>}
+              {groups.length > 1 &&
+                (GROUP_DEPT[g.name] && deptsWithTiles.has(GROUP_DEPT[g.name]) ? (
+                  <a
+                    href={`/afdeling/${GROUP_DEPT[g.name]}`}
+                    className={`app-nav-head link ${dept === GROUP_DEPT[g.name] ? 'active' : ''}`}
+                    aria-current={dept === GROUP_DEPT[g.name] ? 'page' : undefined}
+                    title={`Dashboard ${g.name}`}
+                    onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+                      e.preventDefault()
+                      go(`/afdeling/${GROUP_DEPT[g.name]}`)
+                    }}
+                  >
+                    {g.name}
+                  </a>
+                ) : (
+                  <div className="app-nav-head">{g.name}</div>
+                ))}
               {g.pages.map((p) => (
                 <a
                   key={p.key}
@@ -197,6 +222,7 @@ export default function App() {
             title="Afmelden"
             onClick={() => {
               api.clearToken()
+              forgetLayout()
               setUser(null)
               go('/', true)
             }}
@@ -212,6 +238,10 @@ export default function App() {
               <>
                 {current.group} / <strong>{current.label}</strong>
               </>
+            ) : deptLabel ? (
+              <>
+                {deptLabel} / <strong>Dashboard</strong>
+              </>
             ) : (
               'Portaal'
             )}
@@ -224,7 +254,8 @@ export default function App() {
         </div>
         <main>
           {!features && <p className="muted">Laden…</p>}
-          {page === 'dashboard' && features && <Dashboard features={features} onOpen={(p) => go('/' + p)} />}
+          {page === 'dashboard' && ctx && <Dashboard {...ctx} />}
+          {dept && ctx && <DeptDashboard key={dept} dept={dept} {...ctx} />}
           {page === 'facturen' && features && <Invoices me={user} features={features} />}
           {page === 'planning' && <Planning />}
           {page === 'leveringen' && <Deliveries />}
@@ -239,7 +270,10 @@ export default function App() {
       {searching && features && (
         <QuickSearch
           features={features}
-          pages={visible.map((p) => ({ label: p.label, group: p.group, icon: p.icon, path: href(p) }))}
+          pages={[
+            ...visible.map((p) => ({ label: p.label, group: p.group, icon: p.icon, path: href(p) })),
+            ...DEPARTMENTS.filter((d) => deptsWithTiles.has(d.key)).map((d) => ({ label: `Dashboard ${d.label}`, group: d.label, icon: 'dashboard' as const, path: `/afdeling/${d.key}` })),
+          ]}
           onClose={() => setSearching(false)}
         />
       )}

@@ -405,3 +405,34 @@ button.toggle, .tm-tool, .tm-swatch, .tm-tabs button, .steps .step, .blockcard-h
 .app-logo-mark { width: 34px; height: 34px; border-radius: 8px; background: var(--brand); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; letter-spacing: .5px; }
 /* compacte velden in tabellen en werkbalken */
 table input:not([type=checkbox]):not([type=radio]), table select, .cell-input, .tm input, .tm select, .tm-toolbar select { min-height: 32px; padding-top: 4px; padding-bottom: 4px; }
+
+/* --- dashboards: tegels (1 kolom) en blokken (2 kolommen) --- */
+.app-nav a.app-nav-head { display: block; min-height: 0; padding: 2px 12px 4px; font-weight: 600; color: var(--subtle); }
+.app-nav a.app-nav-head:hover { background: none; color: var(--acc); text-decoration: underline; }
+.app-nav a.app-nav-head.active { background: none; color: var(--acc); }
+.wgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.widget { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.widget.w-blok { grid-column: span 2; }
+.widget-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.widget-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+a.widget-title:hover { color: var(--acc); text-decoration: underline; }
+.widget-actions { display: inline-flex; align-items: center; gap: 2px; }
+.widget-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wgrid.editing .widget { cursor: grab; border-style: dashed; border-color: var(--acc-line); }
+.widget.dragging { opacity: .45; }
+.widget.drop { box-shadow: 0 0 0 2px var(--acc); }
+.drag-grip { color: var(--subtle); display: inline-flex; padding: 0 2px; }
+.icon-btn { width: 28px; height: 28px; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--muted); border: 0; border-radius: var(--radius-sm); }
+.icon-btn:hover:not(:disabled) { background: var(--acc-softer); color: var(--acc); }
+.icon-btn:disabled { opacity: .35; }
+.icon-btn.star.on { color: var(--warn); }
+.w-list { width: 100%; font-size: 13px; }
+.w-list td { padding: 6px 4px; }
+.w-sub { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.w-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.w-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.err-text { color: var(--err); }
+@media (max-width: 1100px) { .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .wgrid { grid-template-columns: 1fr; } .widget.w-blok { grid-column: auto; } }
+.w-pick .chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; position: relative; white-space: nowrap; }
+.w-pick .chip:focus-within { outline: 2px solid var(--acc); outline-offset: 2px; }
