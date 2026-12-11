@@ -42,7 +42,7 @@ import time
 from contextlib import contextmanager
 from datetime import date, timedelta
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, PurchaseOrderLine,
+from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError, normalize_vat
 
@@ -124,6 +124,8 @@ class OdbcErp:
                   ("odisy", "GrpMst", "RecCode"), ("odisy", "GrpMst", "Company"),
                   ("odisy", "PoMst", "RecCode"), ("odisy", "PoMst", "Company"),
                   ("odisy", "PoDtl", "RecCode"), ("odisy", "PoDtl", "Company"),
+                  ("odisy", "PoRcpMst", "RecCode"), ("odisy", "PoRcpMst", "Company"),
+                  ("odisy", "PoRcpDtl", "RecCode"), ("odisy", "PoRcpDtl", "Company"),
                   ("odisy", "MnfOrdM", "RecCode"), ("odisy", "MnfOrdM", "Company"),
                   ("odisy", "MnfCapD", "RecCode"), ("odisy", "MnfCapD", "Company"),
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
@@ -546,28 +548,61 @@ class OdbcErp:
         return sorted(orders.values(), key=lambda o: (o.delivery_date or o.po_date or _MAXDATE, o.po_num))
 
     def purchase_order(self, po_num: str) -> PoDetail | None:
-        """PoMst + alle PoDtl-lijnen van één bestelbon (via index op PoNum)."""
+        """PoMst + alle PoDtl-lijnen van één bestelbon, en de ontvangsten via PoRcpDtl (index PoNum, PoLine).
+
+        Ontvangen per lijn = som van de ontvangen min teruggestuurde aantallen in de ontvangsten;
+        zonder ontvangstlijnen het geleverde aantal op de bestellijn (DelvQtyPur)."""
         num = _int(po_num)
         if num is None:
             return None
         with self._cursor() as cur:
-            heads = self._rows_in(cur, "PoMst", '"PoNum", "SupplNum", "PoDate"', "PoNum", [num], active_only=True)
+            heads = self._rows_in(cur, "PoMst", '"PoNum", "SupplNum", "PoDate", "SupplName", "PoStat", "Currency", '
+                                  '"PoAmtMFc", "SupConfNum"', "PoNum", [num], active_only=True)
             if not heads:
                 return None
             rows = self._rows_in(
                 cur, "PoDtl", '"PoLine", "ItemNum", "ItemDesc1", "SupplCatlg", "PoQtyPur", "DelvQtyPur", "InvQtyPur", '
                 '"PurUnit", "PurUntPric", "PriceUnit", "PoLinStat"', "PoNum", [num], active_only=True)
-        po = PoDetail(po_num=str(num), supplier_num=_s(heads[0][1]), po_date=_date(heads[0][2]))
+            rcp_rows = self._rows_in(
+                cur, "PoRcpDtl", '"RcpNum", "PoLine", "ItemNum", "ItemDesc1", "RcvQtyPur", "RetQtyPur", "PurUnit"',
+                "PoNum", [num], active_only=True)
+            rcp_heads = {}
+            if rcp_rows:
+                rcp_heads = {_s(r[0]): r for r in self._rows_in(
+                    cur, "PoRcpMst", '"RcpNum", "RcpDate", "DlvNoteNum", "RcpStat"', "RcpNum",
+                    sorted({_int(r[0]) for r in rcp_rows if _int(r[0]) is not None}), active_only=True)}
+        h = heads[0]
+        po = PoDetail(po_num=str(num), supplier_num=_s(h[1]), po_date=_date(h[2]), supplier_name=_s(h[3]),
+                      status=_s(h[4]), currency=_s(h[5]), total=_float(h[6]), supplier_ref=_s(h[7]))
         for r in rows:
             po.lines.append(PoLineDetail(line=_int(r[0]), item_num=_s(r[1]), description=_s(r[2]),
                                          supplier_item_num=_s(r[3]), ordered=_float(r[4]), received=_float(r[5]),
                                          invoiced=_float(r[6]), unit=_s(r[7]), price=_float(r[8]), price_unit=_s(r[9])))
+        receptions: dict[str, Reception] = {}
+        received: dict[int, float] = {}
+        for r in rcp_rows:
+            key = _s(r[0])
+            head = rcp_heads.get(key)
+            rec = receptions.setdefault(key, Reception(
+                rcp_num=key, rcp_date=_date(head[1]) if head else None, delivery_note=_s(head[2]) if head else "",
+                status=_s(head[3]) if head else ""))
+            qty, ret = _float(r[4]), _float(r[5])
+            rec.lines.append(ReceptionLine(po_line=_int(r[1]), item_num=_s(r[2]), description=_s(r[3]),
+                                           received=qty, returned=ret, unit=_s(r[6])))
+            if _int(r[1]) is not None:
+                received[_int(r[1])] = received.get(_int(r[1]), 0.0) + (qty or 0) - (ret or 0)
+        for x in po.lines:
+            if x.line in received:
+                x.received = received[x.line]
         missing = sorted({x.item_num for x in po.lines if x.item_num and not x.description})
         if missing:
             texts = self.describe_items(missing)
             for x in po.lines:
                 x.description = x.description or texts.get(x.item_num, "")
         po.lines.sort(key=lambda x: x.line or 0)
+        po.receptions = sorted(receptions.values(), key=lambda r: (r.rcp_date or _MAXDATE, r.rcp_num))
+        for rec in po.receptions:
+            rec.lines.sort(key=lambda x: x.po_line or 0)
         return po
 
     def supplier_by_vat(self, vat: str) -> SupplierSummary | None:

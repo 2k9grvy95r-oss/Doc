@@ -226,3 +226,12 @@ def test_pdf_invoice_read_with_api(client, admin_headers, setup):
     assert d["ai_status"] == "klaar" and d["invoice_number"] == "PDF-1"
     assert "niet gevonden in Adequat" in d["ai_note"]
     assert client.post(f"/api/facturen/{inv['id']}/bevestigen", headers=admin_headers).status_code == 400
+
+
+def test_purchase_order_and_receptions_shown(client, admin_headers, setup):
+    inv = upload(client, admin_headers, ubl()).json()
+    po = client.get(f"/api/facturen/{inv['id']}/bestelbon", headers=setup["an"]).json()
+    assert po["po_num"] == "4500231" and po["receptions"][0]["delivery_note"] == "LS-9001"
+    assert client.get(f"/api/facturen/{inv['id']}/bestelbon", headers=setup["tom"]).status_code == 403
+    other = upload(client, admin_headers, ubl(number="X2", po="")).json()
+    assert client.get(f"/api/facturen/{other['id']}/bestelbon", headers=admin_headers).status_code == 404

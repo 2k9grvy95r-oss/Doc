@@ -181,8 +181,33 @@ class PoLineDetail(BaseModel):
     price_unit: str = ""
 
 
+class ReceptionLine(BaseModel):
+    po_line: int | None = None
+    item_num: str = ""
+    description: str = ""
+    received: float | None = None
+    returned: float | None = None
+    unit: str = ""
+
+
+class Reception(BaseModel):
+    """Een ontvangst (odisy PoRcpMst + PoRcpDtl), gevonden via de bestelbon."""
+
+    rcp_num: str
+    rcp_date: date | None = None
+    delivery_note: str = ""
+    status: str = ""
+    lines: list[ReceptionLine] = []
+
+
 class PoDetail(BaseModel):
     po_num: str
     supplier_num: str = ""
+    supplier_name: str = ""
     po_date: date | None = None
+    status: str = ""
+    currency: str = ""
+    total: float | None = None
+    supplier_ref: str = ""  # orderbevestiging van de leverancier
     lines: list[PoLineDetail] = []
+    receptions: list[Reception] = []

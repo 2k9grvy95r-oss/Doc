@@ -152,6 +152,23 @@ def pdf(invoice_id: int, user: User = Depends(member), db: Session = Depends(get
                     headers={"Content-Disposition": f"inline; filename*=UTF-8''{inv.pdf_name or 'factuur.pdf'}"})
 
 
+@router.get("/{invoice_id}/bestelbon")
+def purchase_order(invoice_id: int, user: User = Depends(member), db: Session = Depends(get_db),
+                   erp: ErpSource = Depends(get_erp)):
+    """De bestelbon uit Adequat met zijn lijnen en de ontvangsten (recepties) die erbij horen."""
+    inv = _get(db, invoice_id)
+    _may_view(db, user, inv)
+    if not inv.po_num.strip():
+        raise HTTPException(status_code=404, detail="Er staat geen bestelbon op deze factuur")
+    try:
+        po = erp.purchase_order(inv.po_num.strip())
+    except ErpError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if po is None:
+        raise HTTPException(status_code=404, detail=f"Bestelbon {inv.po_num} niet gevonden in Adequat")
+    return po.model_dump()
+
+
 class ProjectIn(BaseModel):
     project: str = Field("", max_length=255)
 
