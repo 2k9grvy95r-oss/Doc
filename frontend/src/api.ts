@@ -962,3 +962,33 @@ export const readInvoiceWithAi = (id: number) => request<InvoiceDetail>(`/api/fa
 export const invoiceAiPrompt = (id: number) => request<{ prompt: string }>(`/api/facturen/${id}/ai-opdracht`)
 export const invoiceAiAnswer = (id: number, text: string) => request<InvoiceDetail>(`/api/facturen/${id}/ai-antwoord`, json('POST', { text }))
 export const confirmInvoice = (id: number) => request<InvoiceDetail>(`/api/facturen/${id}/bevestigen`, { method: 'POST' })
+export type PoDetail = {
+  po_num: string
+  supplier_num: string
+  supplier_name: string
+  po_date: string | null
+  status: string
+  currency: string
+  total: number | null
+  supplier_ref: string
+  lines: {
+    line: number | null
+    item_num: string
+    description: string
+    supplier_item_num: string
+    ordered: number | null
+    received: number | null
+    invoiced: number | null
+    unit: string
+    price: number | null
+    price_unit: string
+  }[]
+  receptions: {
+    rcp_num: string
+    rcp_date: string | null
+    delivery_note: string
+    status: string
+    lines: { po_line: number | null; item_num: string; description: string; received: number | null; returned: number | null; unit: string }[]
+  }[]
+}
+export const invoicePurchaseOrder = (id: number) => request<PoDetail>(`/api/facturen/${id}/bestelbon`)

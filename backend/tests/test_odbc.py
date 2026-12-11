@@ -170,7 +170,7 @@ def test_distinct_values_are_cached(fake_pyodbc):
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 19
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 23
     fake_pyodbc.log.clear()
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
@@ -279,3 +279,25 @@ def test_open_purchase_orders_of_supplier(fake_pyodbc):
     sql, params = next((s, p) for s, p in fake_pyodbc.log if 'FROM PUB."PoMst"' in s and "SELECT DISTINCT" not in s)
     assert '"RecCode" IN' in sql and '"SupplNum" = ?' in sql and 77 in params
     assert erp.open_purchase_orders("abc") == []
+
+
+def test_purchase_order_with_receptions(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."PoMst"'] = [(4500231, 1001, date(2026, 11, 2), "Silver ", "40", "EUR", 10624.0, "AB1")]
+    fake_pyodbc.results['FROM PUB."PoDtl"'] = [
+        (1, "A1", "Bakje", "SP-500", 120000, 100000, 0, "ST", 0.0612, "ST", "40"),
+        (2, "A2", "Folie", "SP-F40", 8000, 8000, 0, "M2", 0.41, "M2", "40"),
+    ]
+    fake_pyodbc.results['FROM PUB."PoRcpDtl"'] = [
+        (55120, 1, "A1", "Bakje", 60000, 0, "ST"),
+        (55133, 1, "A1", "Bakje", 60000, 500, "ST"),
+    ]
+    fake_pyodbc.results['FROM PUB."PoRcpMst"'] = [(55120, date(2026, 11, 20), "LS-1", "90"), (55133, date(2026, 11, 25), "LS-2", "90")]
+    po = OdbcErp("DSN=x", company="").purchase_order("4500231")
+    assert po.supplier_name == "Silver" and po.supplier_ref == "AB1"
+    assert [r.rcp_num for r in po.receptions] == ["55120", "55133"] and po.receptions[1].delivery_note == "LS-2"
+    assert po.lines[0].received == 119500  # som van de ontvangsten min retour
+    assert po.lines[1].received == 8000  # geen ontvangstlijnen: geleverd aantal van de bestellijn
+    sql = [q for q, _ in fake_pyodbc.log if 'PUB."PoRcpDtl"' in q and 'DISTINCT' not in q][0]
+    assert '"PoNum" IN' in sql and '"RecCode" IN' in sql

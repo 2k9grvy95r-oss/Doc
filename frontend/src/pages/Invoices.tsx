@@ -457,6 +457,7 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
           </tfoot>
         </table>
       </div>
+      {inv.po_num && <PurchaseOrderPanel key={`${inv.id}-${inv.po_num}`} inv={inv} />}
       {goods && diffs > 0 && inv.can_approve && (
         <p className="badge voorwaardelijk" style={{ padding: '8px 12px', borderRadius: 6 }}>
           {diffs} lijn(en) wijken af van bestelbon of ontvangst. Je kan toch goedkeuren; schrijf erbij waarom.
@@ -520,6 +521,92 @@ export function InvoiceView({ id, onChanged }: { id: number; onChanged: () => vo
         </ul>
       </details>
     </section>
+  )
+}
+
+function PurchaseOrderPanel({ inv }: { inv: api.InvoiceDetail }) {
+  const [po, setPo] = useState<api.PoDetail | null>(null)
+  const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState('')
+  function load() {
+    const key = `${inv.id}-${inv.po_num}`
+    if (loaded === key) return
+    setLoaded(key)
+    setPo(null)
+    setError('')
+    api.invoicePurchaseOrder(inv.id).then(setPo, (err) => setError(errorText(err, 'Bestelbon laden mislukt')))
+  }
+  return (
+    <details onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && load()}>
+      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Bestelbon {inv.po_num} en ontvangsten uit Adequat</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        {error && <p className="error">{error}</p>}
+        {!po && !error && <p className="muted">Laden…</p>}
+        {po && (
+          <>
+            <p className="small" style={{ margin: 0 }}>
+              {po.supplier_name} ({po.supplier_num}) · besteld op {formatDate(po.po_date)}
+              {po.status && ` · fase ${po.status}`}
+              {po.total != null && ` · ${money(po.total, po.currency)}`}
+              {po.supplier_ref && ` · orderbevestiging ${po.supplier_ref}`}
+            </p>
+            <div style={{ overflowX: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lijn</th>
+                    <th>Artikel</th>
+                    <th className="num">Besteld</th>
+                    <th className="num">Ontvangen</th>
+                    <th className="num">Al gefactureerd</th>
+                    <th className="num">Prijs</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {po.lines.map((l) => (
+                    <tr key={l.line ?? l.item_num} className="static">
+                      <td>{l.line}</td>
+                      <td>
+                        {l.item_num} · {l.description}
+                        {l.supplier_item_num && <span className="muted small"> ({l.supplier_item_num})</span>}
+                      </td>
+                      <td className="num">
+                        {num(l.ordered)} <span className="muted small">{l.unit}</span>
+                      </td>
+                      <td className="num">{num(l.received)}</td>
+                      <td className="num">{num(l.invoiced)}</td>
+                      <td className="num">
+                        {price(l.price)}
+                        {l.price_unit && l.price_unit !== l.unit && <span className="muted small"> /{l.price_unit}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <strong className="small">Ontvangsten (recepties)</strong>
+            {po.receptions.length === 0 && <p className="muted small">Nog geen ontvangst geregistreerd op deze bestelbon.</p>}
+            {po.receptions.map((r) => (
+              <div key={r.rcp_num} className="small">
+                <div>
+                  <strong>Ontvangst {r.rcp_num}</strong> · {formatDate(r.rcp_date)}
+                  {r.delivery_note && ` · leveringsbon ${r.delivery_note}`}
+                  {r.status && ` · fase ${r.status}`}
+                </div>
+                <ul style={{ margin: '2px 0 6px' }}>
+                  {r.lines.map((l, i) => (
+                    <li key={i}>
+                      lijn {l.po_line} · {l.item_num} {l.description}: {num(l.received)} {l.unit}
+                      {!!l.returned && ` (retour ${num(l.returned)})`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    </details>
   )
 }
 

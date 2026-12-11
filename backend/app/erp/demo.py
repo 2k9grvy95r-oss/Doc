@@ -1,5 +1,5 @@
 from .base import normalize_vat
-from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, SupplierItem,
+from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, Reception, ReceptionLine, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -203,7 +203,14 @@ class DemoErp:
 
 _SUPPLIER_VAT = {"DE123456789": "1001", "BE0123456789": "1002"}
 _PO_DETAILS = {
-    "4500231": PoDetail(po_num="4500231", supplier_num="1001", lines=[
+    "4500231": PoDetail(po_num="4500231", supplier_num="1001", supplier_name="Silver Plastics GmbH", status="40",
+                        currency="EUR", total=10624.0, supplier_ref="AB-77120", receptions=[
+        Reception(rcp_num="55120", delivery_note="LS-9001", status="90", lines=[
+            ReceptionLine(po_line=1, item_num="DEMO-1001", description="PP bakje 500 ml transparant", received=120000,
+                          unit="ST"),
+            ReceptionLine(po_line=2, item_num="DEMO-1002", description="PET folie 40 micron", received=7800, unit="M2"),
+        ]),
+    ], lines=[
         PoLineDetail(line=1, item_num="DEMO-1001", description="PP bakje 500 ml transparant", supplier_item_num="SP-500",
                      ordered=120000, received=120000, unit="ST", price=0.0612),
         PoLineDetail(line=2, item_num="DEMO-1002", description="PET folie 40 micron", supplier_item_num="SP-F40",
