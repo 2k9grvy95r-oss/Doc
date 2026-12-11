@@ -13,7 +13,7 @@ from ..features import require_feature
 from ..security import get_current_user
 from .templates import current_template, download_response
 
-router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_feature("artikels", "dossiers"))])
+router = APIRouter(prefix="/api/articles", tags=["articles"], dependencies=[Depends(require_feature("archief", "dossiers"))])
 
 
 def _erp_unavailable(exc: ErpError) -> HTTPException:

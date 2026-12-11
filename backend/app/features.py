@@ -28,7 +28,6 @@ FEATURES: list[dict] = [
     {"key": "zonder_doc", "name": "Artikels zonder DoC", "tile": True},
     {"key": "dossiers", "name": "Dossiers"},
     {"key": "regelgeving", "name": "Regelgeving"},
-    {"key": "artikels", "name": "Artikels"},
     {"key": "sjablonen", "name": "Sjablonen"},
     {"key": "archief", "name": "Documentenarchief"},
     {"key": "facturen", "name": "Facturen goedkeuren"},

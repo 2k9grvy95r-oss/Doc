@@ -295,3 +295,10 @@ button.link.danger { border: 0; background: none; }
 .invoice-item:hover { background: #f5f8ff; }
 .invoice-item.active { background: #eef4ff; border-left-color: #1f6feb; }
 td.num, th.num { text-align: right; white-space: nowrap; }
+.modal-back { position: fixed; inset: 0; background: rgba(15, 20, 30, 0.35); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 50; overflow: auto; }
+.modal { width: min(760px, 100%); }
+.import-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.import-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: #fff; color: #1f2328; border: 1px solid #c9ccd1; border-radius: 8px; padding: 10px 12px; }
+.import-option.on { border-color: #1f6feb; background: #eef4ff; }
+.search.grow { flex: 1; }
+.doc-icon.artikel { background: #efe7fb; color: #5a32a3; }
