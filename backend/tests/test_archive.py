@@ -150,6 +150,6 @@ def test_import_folder_from_screen(client, admin_headers, user_headers, tmp_path
         if not state["running"]:
             break
         time.sleep(0.05)
-    assert state["new"] == 2 and not state["errors"] and not state["failed"], state
+    assert (state["new"], state["errors"], state["failed"], state["skipped"]) == (2, [], "", []), state
     docs = client.get("/api/archive/docs", headers=admin_headers, params={"kind": "klant", "key": "1200"}).json()
     assert [d["title"] for d in docs["items"]] == ["CMR 1"]
