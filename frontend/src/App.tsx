@@ -62,8 +62,8 @@ type PageDef = { key: Page; label: string; icon: IconName; group: string; featur
 // Het menu, gegroepeerd per afdeling. Je ziet enkel de pagina's waarvoor een functie aan staat.
 const PAGES: PageDef[] = [
   { key: 'dashboard', icon: 'dashboard', label: 'Dashboard', group: 'Algemeen', feature: ['dashboard'] },
-  { key: 'facturen', icon: 'facturen', label: 'Facturen', group: 'Algemeen', feature: ['facturen', 'afd_boekhouding'] },
   { key: 'archief', icon: 'archief', label: 'Archief', group: 'Algemeen', feature: ['archief'] },
+  { key: 'facturen', icon: 'facturen', label: 'Facturen', group: 'Boekhouding', feature: ['facturen', 'afd_boekhouding'] },
   { key: 'planning', icon: 'planning', label: 'Productieplanning', group: 'Productie', feature: ['afd_productieplanning'] },
   { key: 'leveringen', icon: 'leveringen', label: 'Leveringen', group: 'Magazijn', feature: ['afd_magazijn'] },
   { key: 'dossiers', icon: 'dossiers', label: 'Dossiers', group: 'Kwaliteit', feature: ['dossiers'] },
