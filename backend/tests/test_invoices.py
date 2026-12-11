@@ -176,3 +176,53 @@ def test_mailbox_message_with_peppol_and_pdf(session_factory, tmp_path, monkeypa
         assert db.query(PurchaseInvoice).count() == 2
         assert mailbox.process_message(db, DemoErp(), [("logo.png", "image/png", b"x")], mail_id="m3", mail_from="",
                                        subject="", received_at=None) == "geen factuur in de bijlagen"
+
+
+def extraction(**over):
+    data = {
+        "is_invoice": True, "doc_type": "factuur", "supplier_name": "Silver Plastics", "supplier_vat": "DE 123456789",
+        "invoice_number": "PDF-1", "invoice_date": "2026-12-03", "due_date": "", "currency": "EUR",
+        "po_num": "4500231", "payment_ref": "", "total_excl": 7344.0, "total_vat": None, "total_incl": None,
+        "lines": [{"description": "PP tray", "supplier_item": "SP-500", "buyer_item": "", "quantity": 120000,
+                   "unit": "ST", "unit_price": 0.0612, "amount": 7344.0, "po_line": None}],
+        "doubts": [],
+    }
+    data.update(over)
+    return data
+
+
+def test_pdf_invoice_read_via_claude_desktop(client, admin_headers, setup):
+    import json
+
+    inv = upload(client, admin_headers, b"%PDF-1.4 scan", name="scan.pdf").json()
+    assert inv["ai_status"] == "handmatig"  # geen API-sleutel in de tests
+    prompt = client.get(f"/api/facturen/{inv['id']}/ai-opdracht", headers=admin_headers).json()["prompt"]
+    assert "scan.pdf" in prompt and "supplier_vat" in prompt
+    bad = client.post(f"/api/facturen/{inv['id']}/ai-antwoord", headers=admin_headers, json={"text": "geen json"})
+    assert bad.status_code == 400
+    answer = "```json\n" + json.dumps(extraction(total_excl=7000.0)) + "\n```"
+    r = client.post(f"/api/facturen/{inv['id']}/ai-antwoord", headers=admin_headers, json={"text": answer})
+    d = r.json()
+    assert r.status_code == 200 and d["ai_status"] == "klaar" and d["status"] == "niet_herkend"
+    assert d["supplier_num"] == "1001" and d["kind"] == "goederen" and d["lines_detail"][0]["match"] == "ok"
+    assert "verschilt van het totaal" in d["ai_note"]
+    r = client.post(f"/api/facturen/{inv['id']}/bevestigen", headers=admin_headers)
+    assert r.json()["status"] == "te_keuren"
+
+
+def test_pdf_invoice_read_with_api(client, admin_headers, setup):
+    from app.ai import InvoiceExtraction
+    from app.main import app
+    from app.routes.common import get_ai_factory
+
+    class FakeAi:
+        def read_invoice(self, file):
+            assert file.content == b"%PDF-1.4 scan"
+            return InvoiceExtraction.model_validate(extraction(supplier_vat="NL1"))
+
+    app.dependency_overrides[get_ai_factory] = lambda: FakeAi
+    inv = upload(client, admin_headers, b"%PDF-1.4 scan", name="scan.pdf").json()
+    d = client.get(f"/api/facturen/{inv['id']}", headers=admin_headers).json()
+    assert d["ai_status"] == "klaar" and d["invoice_number"] == "PDF-1"
+    assert "niet gevonden in Adequat" in d["ai_note"]
+    assert client.post(f"/api/facturen/{inv['id']}/bevestigen", headers=admin_headers).status_code == 400

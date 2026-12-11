@@ -614,6 +614,9 @@ class PurchaseInvoice(Base):
     pdf_sha: Mapped[str] = mapped_column(String(64), default="")  # leesbare factuur (pdf) in de archiefmap
     pdf_name: Mapped[str] = mapped_column(String(255), default="")
     xml_sha: Mapped[str] = mapped_column(String(64), default="")  # Peppol-XML in de archiefmap
+    # Pdf zonder Peppol: door de AI gelezen. "", bezig, handmatig (Claude Desktop), klaar, fout.
+    ai_status: Mapped[str] = mapped_column(String(10), default="")
+    ai_note: Mapped[str] = mapped_column(Text, default="")  # twijfels van de AI of de foutmelding
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     lines: Mapped[list["PurchaseInvoiceLine"]] = relationship(

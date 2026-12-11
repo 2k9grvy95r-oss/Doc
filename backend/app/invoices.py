@@ -158,7 +158,7 @@ def create(db: Session, erp: ErpSource, user: str, parsed: PeppolInvoice | None,
     inv = PurchaseInvoice(source="peppol" if parsed else "pdf", doc_type="factuur", supplier_num="", supplier_name="",
                           supplier_vat="", invoice_number="", po_num="", payment_ref="", kind="diensten", remark="",
                           currency="EUR", approved_by="", hold_by="", booking_number="", booked_by="", pdf_sha="",
-                          pdf_name="", xml_sha="", mail_id=mail_id, mail_from=mail_from[:255],
+                          pdf_name="", xml_sha="", ai_status="", ai_note="", mail_id=mail_id, mail_from=mail_from[:255],
                           mail_subject=mail_subject[:500], received_at=received_at or now(), status="niet_herkend")
     if parsed:
         inv.doc_type = parsed.doc_type
@@ -191,6 +191,10 @@ def create(db: Session, erp: ErpSource, user: str, parsed: PeppolInvoice | None,
     if pdf:
         inv.pdf_sha = archive.store(pdf)
         inv.pdf_name = (pdf_name or f"{inv.invoice_number or 'factuur'}.pdf")[:255]
+    if not parsed and pdf:
+        from .ai import manual_mode
+
+        inv.ai_status = "handmatig" if manual_mode() else "nieuw"
     db.add(inv)
     classify(db, erp, inv)
     event(inv, user, "binnengekomen", mail_subject or pdf_name or "")
@@ -249,3 +253,90 @@ def search_filter(q: str):
     return or_(PurchaseInvoice.invoice_number.ilike(like), PurchaseInvoice.supplier_name.ilike(like),
                PurchaseInvoice.supplier_num == q.strip(), PurchaseInvoice.booking_number == q.strip(),
                PurchaseInvoice.po_num == q.strip())
+
+
+# ---------- pdf-facturen laten lezen door de AI ----------
+
+
+def _iso(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value.strip()[:10]) if value and value.strip() else None
+    except ValueError:
+        return None
+
+
+def apply_extraction(db: Session, erp: ErpSource, inv: PurchaseInvoice, ex, user: str) -> None:
+    """Zet wat de AI las op de factuur. Ze blijft bij "niet herkend" tot de inboeker bevestigt."""
+    doubts = list(ex.doubts)
+    if not ex.is_invoice:
+        doubts.insert(0, "Dit lijkt geen factuur of creditnota")
+    inv.doc_type = ex.doc_type
+    inv.invoice_number = ex.invoice_number.strip()[:100]
+    inv.invoice_date, inv.due_date = _iso(ex.invoice_date), _iso(ex.due_date)
+    inv.currency = (ex.currency.strip() or "EUR")[:3].upper()
+    inv.po_num = ex.po_num.strip()[:50]
+    inv.payment_ref = ex.payment_ref.strip()[:100]
+    inv.total_excl, inv.total_vat, inv.total_incl = ex.total_excl, ex.total_vat, ex.total_incl
+    inv.supplier_vat = ex.supplier_vat.strip()[:40]
+    inv.supplier_name = ex.supplier_name.strip()[:255]
+    inv.supplier_num = ""
+    try:
+        supplier = erp.supplier_by_vat(inv.supplier_vat) if inv.supplier_vat else None
+    except ErpError as exc:
+        log.warning("Leverancier op btw-nummer niet opgezocht: %s", exc)
+        supplier = None
+    if supplier:
+        inv.supplier_num, inv.supplier_name = supplier.supplier_num, supplier.name or inv.supplier_name
+    else:
+        doubts.append(f"Leverancier met btw-nummer {inv.supplier_vat or '?'} niet gevonden in Adequat")
+    inv.lines.clear()
+    db.flush()
+    for i, ln in enumerate(ex.lines, start=1):
+        inv.lines.append(PurchaseInvoiceLine(
+            position=i, description=ln.description, item_num=ln.buyer_item.strip()[:50],
+            supplier_item_num=ln.supplier_item.strip()[:100], quantity=ln.quantity, unit=ln.unit.strip()[:20],
+            unit_price=ln.unit_price, amount=ln.amount, po_line=ln.po_line, project=""))
+    amounts = [ln.amount for ln in ex.lines if ln.amount is not None]
+    if amounts and inv.total_excl is not None and abs(sum(amounts) - inv.total_excl) > 0.011:
+        doubts.append(f"Som van de lijnen ({sum(amounts):.2f}) verschilt van het totaal excl. btw ({inv.total_excl:.2f})")
+    dup = find_duplicate(db, inv.supplier_num, inv.invoice_number, inv.doc_type)
+    if dup is not None and dup.id != inv.id:
+        doubts.append(f"Mogelijk dubbel: dezelfde factuur staat er al (nummer {dup.id})")
+    classify(db, erp, inv)
+    inv.status = "niet_herkend"  # de inboeker bevestigt eerst (testfase)
+    inv.ai_status, inv.ai_note = "klaar", "\n".join(doubts)
+    event(inv, user, "gelezen door AI", f"{len(ex.lines)} lijn(en), {len(doubts)} twijfel(s)")
+
+
+def read_with_ai(db: Session, erp: ErpSource, ai, inv: PurchaseInvoice) -> None:
+    """Met API-sleutel: meteen laten lezen. Fouten komen in ai_note, de factuur blijft staan."""
+    from .ai import AiError, InputFile
+
+    if not inv.pdf_sha:
+        return
+    inv.ai_status = "bezig"
+    db.commit()
+    try:
+        ex = ai.read_invoice(InputFile(filename=inv.pdf_name or "factuur.pdf", media_type="application/pdf",
+                                       content=archive.read(inv.pdf_sha)))
+    except (AiError, archive.ArchiveError) as exc:
+        inv.ai_status, inv.ai_note = "fout", str(exc)
+        db.commit()
+        return
+    apply_extraction(db, erp, inv, ex, "AI")
+    db.commit()
+
+
+def read_in_background(session_factory, erp_factory, ai_factory, invoice_id: int) -> None:
+    with session_factory() as db:
+        inv = db.get(PurchaseInvoice, invoice_id)
+        if inv is not None:
+            try:
+                read_with_ai(db, erp_factory(), ai_factory(), inv)
+            except Exception as exc:  # de factuur mag niet blijven hangen op "bezig"
+                log.exception("Factuur %s lezen mislukt", invoice_id)
+                db.rollback()
+                inv = db.get(PurchaseInvoice, invoice_id)
+                if inv is not None:
+                    inv.ai_status, inv.ai_note = "fout", str(exc)[:2000]
+                    db.commit()

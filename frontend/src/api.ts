@@ -831,6 +831,7 @@ export type InvoiceSummary = {
   booked_by: string
   booked_at: string | null
   has_pdf: boolean
+  pdf_name: string
   mail_from: string
   mail_subject: string
 }
@@ -857,6 +858,8 @@ export type InvoiceDetail = InvoiceSummary & {
   supplier_vat: string
   total_vat: number | null
   payment_ref: string
+  ai_status: '' | 'nieuw' | 'bezig' | 'handmatig' | 'klaar' | 'fout'
+  ai_note: string
   lines_detail: InvoiceLine[]
   events: { user: string; action: string; text: string; at: string }[]
   can_approve: boolean
@@ -954,3 +957,8 @@ export const addSubstitute = (data: { approver_id: number; substitute_id: number
 export const deleteSubstitute = (id: number) => request<{ ok: boolean }>(`/api/facturen/instellingen/vervanging/${id}`, { method: 'DELETE' })
 export const invoiceErpSuppliers = (q: string) =>
   request<SupplierSummary[]>(`/api/facturen/instellingen/erp-leveranciers?q=${encodeURIComponent(q)}`)
+export const downloadInvoicePdf = (inv: InvoiceSummary) => download(`/api/facturen/${inv.id}/pdf`, `${inv.invoice_number || 'factuur'}.pdf`)
+export const readInvoiceWithAi = (id: number) => request<InvoiceDetail>(`/api/facturen/${id}/ai-lezen`, { method: 'POST' })
+export const invoiceAiPrompt = (id: number) => request<{ prompt: string }>(`/api/facturen/${id}/ai-opdracht`)
+export const invoiceAiAnswer = (id: number, text: string) => request<InvoiceDetail>(`/api/facturen/${id}/ai-antwoord`, json('POST', { text }))
+export const confirmInvoice = (id: number) => request<InvoiceDetail>(`/api/facturen/${id}/bevestigen`, { method: 'POST' })
