@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useSegment } from '../nav'
 import type * as api from '../api'
 import Features from './Features'
 import Users from './Users'
 import SupplierLogins from './SupplierLogins'
 
 export default function Admin({ me }: { me: api.User }) {
-  const [tab, setTab] = useState<'users' | 'features' | 'suppliers'>('users')
+  const [segment, go] = useSegment(1)
+  const tab = segment === 'functies' ? 'features' : segment === 'leveranciers' ? 'suppliers' : 'users'
+  const setTab = (t: 'users' | 'features' | 'suppliers') => go(t === 'users' ? null : t === 'features' ? 'functies' : 'leveranciers')
   return (
     <div className="stack">
       <div className="subtabs">

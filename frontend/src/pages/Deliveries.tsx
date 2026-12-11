@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
+import { useSegment } from '../nav'
 import { errorText } from './util'
 
 const STATUS: Record<api.DeliveryStatus, string> = {
@@ -468,14 +469,15 @@ function GatesAndHours() {
 }
 
 export default function Deliveries() {
-  const [tab, setTab] = useState<'planning' | 'gates'>('planning')
+  const [segment, setTab] = useSegment(1)
+  const tab = segment === 'poorten' ? 'gates' : 'planning'
   return (
     <div className="stack">
       <div className="subtabs">
-        <button className={tab === 'planning' ? 'active' : ''} onClick={() => setTab('planning')}>
+        <button className={tab === 'planning' ? 'active' : ''} onClick={() => setTab(null)}>
           Poortplanning
         </button>
-        <button className={tab === 'gates' ? 'active' : ''} onClick={() => setTab('gates')}>
+        <button className={tab === 'gates' ? 'active' : ''} onClick={() => setTab('poorten')}>
           Poorten en uren
         </button>
       </div>

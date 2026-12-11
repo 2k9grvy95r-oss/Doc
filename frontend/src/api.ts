@@ -1019,3 +1019,13 @@ export const matchNames = (kind: string, names: string[]) =>
 export const folderImportStatus = () => request<FolderImport>('/api/archive/import-folder')
 export const startFolderImport = (data: { folder: string; doc_type: string; department: string; link_kind: string; link_from: string; name_keys: Record<string, string>; dry_run: boolean }) =>
   request<FolderImport>('/api/archive/import-folder', json('POST', data))
+
+// ---------- snelzoeken ----------
+export type SearchKind = 'artikel' | 'document' | 'factuur' | 'dossier'
+export type SearchHit = { id: string | number; title: string; sub: string }
+export type SearchResult = { groups: { kind: SearchKind; label: string; items: SearchHit[] }[]; warnings: string[] }
+export const quickSearch = (q: string, signal?: AbortSignal) => request<SearchResult>(`/api/zoeken?q=${encodeURIComponent(q)}`, { signal })
+
+// ---------- eigen dashboard ----------
+export const getMyLayout = () => request<{ layout: string[] | null }>('/api/dashboard/mijn')
+export const saveMyLayout = (layout: string[]) => request<{ layout: string[] }>('/api/dashboard/mijn', json('PUT', { layout }))

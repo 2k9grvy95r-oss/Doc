@@ -6,10 +6,13 @@ import Templates from './pages/Templates'
 import Admin from './pages/Admin'
 import Archive from './pages/Archive'
 import Planning from './pages/Planning'
-import Dashboard from './pages/Dashboard'
+import Dashboard, { DeptDashboard } from './pages/Dashboard'
 import Deliveries from './pages/Deliveries'
 import Invoices from './pages/Invoices'
 import Icon, { type IconName } from './Icon'
+import { go, usePath } from './nav'
+import QuickSearch from './QuickSearch'
+import { DEPARTMENTS, forgetLayout, widgetsFor, type DeptKey } from './widgets'
 
 function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   const [email, setEmail] = useState('')
@@ -54,36 +57,42 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   )
 }
 
-export type Page = 'dashboard' | 'facturen' | 'planning' | 'leveringen' | 'archive' | 'dossiers' | 'regulations' | 'templates' | 'admin'
-const PAGES: { key: Page; label: string; icon: IconName; feature?: api.FeatureKey[] }[] = [
-  { key: 'dashboard', icon: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
-  { key: 'facturen', icon: 'facturen', label: 'Facturen', feature: ['facturen', 'afd_boekhouding'] },
-  { key: 'planning', icon: 'planning', label: 'Productieplanning', feature: ['afd_productieplanning'] },
-  { key: 'leveringen', icon: 'leveringen', label: 'Leveringen', feature: ['afd_magazijn'] },
-  { key: 'archive', icon: 'archief', label: 'Archief', feature: ['archief'] },
-  { key: 'dossiers', icon: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
-  { key: 'regulations', icon: 'regelgeving', label: 'Regelgeving', feature: ['regelgeving'] },
-  { key: 'templates', icon: 'sjablonen', label: 'Sjablonen', feature: ['sjablonen'] },
-  { key: 'admin', icon: 'beheer', label: 'Beheer' },
+export type Page = 'dashboard' | 'facturen' | 'planning' | 'leveringen' | 'archief' | 'dossiers' | 'regelgeving' | 'sjablonen' | 'beheer'
+type PageDef = { key: Page; label: string; icon: IconName; group: string; feature?: api.FeatureKey[] }
+
+// Het menu, gegroepeerd per afdeling. Je ziet enkel de pagina's waarvoor een functie aan staat.
+const PAGES: PageDef[] = [
+  { key: 'dashboard', icon: 'dashboard', label: 'Dashboard', group: 'Algemeen', feature: ['dashboard'] },
+  { key: 'archief', icon: 'archief', label: 'Archief', group: 'Algemeen', feature: ['archief'] },
+  { key: 'facturen', icon: 'facturen', label: 'Facturen', group: 'Boekhouding', feature: ['facturen', 'afd_boekhouding'] },
+  { key: 'planning', icon: 'planning', label: 'Productieplanning', group: 'Productie', feature: ['afd_productieplanning'] },
+  { key: 'leveringen', icon: 'leveringen', label: 'Leveringen', group: 'Magazijn', feature: ['afd_magazijn'] },
+  { key: 'dossiers', icon: 'dossiers', label: 'Dossiers', group: 'Kwaliteit', feature: ['dossiers'] },
+  { key: 'regelgeving', icon: 'regelgeving', label: 'Regelgeving', group: 'Kwaliteit', feature: ['regelgeving'] },
+  { key: 'sjablonen', icon: 'sjablonen', label: 'Sjablonen', group: 'Kwaliteit', feature: ['sjablonen'] },
+  { key: 'beheer', icon: 'beheer', label: 'Beheer', group: 'Beheer' },
 ]
+
+// Oude adressen van voor de vernieuwing blijven werken.
+// Een klik op het kopje van een afdeling opent haar dashboard.
+const GROUP_DEPT: Record<string, DeptKey> = { Boekhouding: 'boekhouding', Productie: 'productie', Magazijn: 'magazijn', Kwaliteit: 'kwaliteit' }
+
+const ALIASES: Record<string, Page> = { archive: 'archief', regulations: 'regelgeving', templates: 'sjablonen', admin: 'beheer' }
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 
 export default function App() {
   const [user, setUser] = useState<api.User | null>(null)
   const [checking, setChecking] = useState(!!api.getToken())
-  const [page, setPage] = useState<Page>('dashboard')
   const [features, setFeatures] = useState<api.Features | null>(null)
+  const [toApprove, setToApprove] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const path = usePath()
+  const section = path[0] ?? ''
 
   useEffect(() => {
     if (!user) return
-    api.myFeatures().then(
-      (f) => {
-        setFeatures(f)
-        // Begin op de eerste pagina die voor deze gebruiker aan staat.
-        const first = PAGES.find((p) => (p.feature ? p.feature.some((k) => f[k]) : user.is_admin))
-        setPage((current) => (PAGES.find((p) => p.key === current && (p.feature ? p.feature.some((k) => f[k]) : user.is_admin)) ? current : first?.key ?? 'dashboard'))
-      },
-      () => setFeatures(null),
-    )
+    api.myFeatures().then(setFeatures, () => setFeatures(null))
   }, [user])
 
   useEffect(() => {
@@ -95,9 +104,48 @@ export default function App() {
       .finally(() => setChecking(false))
   }, [])
 
+  // Teller naast Facturen: hoeveel facturen wachten op mijn goedkeuring. Elke 5 minuten vernieuwd.
+  useEffect(() => {
+    if (!features?.facturen) return
+    const load = () => api.invoiceCounter().then((c) => setToApprove(c.to_approve), () => undefined)
+    load()
+    const t = window.setInterval(load, 5 * 60 * 1000)
+    return () => window.clearInterval(t)
+  }, [features?.facturen, section])
+
+  // Ctrl+K (of Cmd+K, of / buiten een invoerveld) opent snelzoeken.
+  useEffect(() => {
+    if (!user) return
+    function onKey(e: KeyboardEvent) {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) {
+        e.preventDefault()
+        setSearching(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [user])
+
+  const allowed = (p: PageDef) => (p.feature ? p.feature.some((k) => features?.[k]) : !!user?.is_admin)
+  const visible = PAGES.filter(allowed)
+  const wanted = ALIASES[path[0] ?? ''] ?? (path[0] as Page | undefined)
+  const current = visible.find((p) => p.key === wanted)
+  const page = current?.key
+  const ctx = features && user ? { features, user } : null
+  const deptsWithTiles = new Set(ctx ? DEPARTMENTS.filter((d) => widgetsFor(ctx, d.key).length).map((d) => d.key) : [])
+  const dept = path[0] === 'afdeling' && deptsWithTiles.has(path[1] as DeptKey) ? (path[1] as DeptKey) : null
+  const deptLabel = DEPARTMENTS.find((d) => d.key === dept)?.label
+
+  // Een onbekend of niet toegelaten adres: naar de eerste pagina die voor jou aan staat.
+  useEffect(() => {
+    if (!features || !user) return
+    if (wanted && ALIASES[path[0] ?? ''] && current) go('/' + current.key, true)
+    else if (!current && !dept && visible[0]) go('/' + visible[0].key, true)
+  })
+
   if (checking) return null
   if (!user) return <Login onLogin={setUser} />
-  const visible = PAGES.filter((p) => (p.feature ? p.feature.some((k) => features?.[k]) : user.is_admin))
 
   const initials = user.name
     .split(/\s+/)
@@ -105,7 +153,13 @@ export default function App() {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join('')
-  const current = PAGES.find((p) => p.key === page)
+  const groups = visible.reduce<{ name: string; pages: PageDef[] }[]>((acc, p) => {
+    const last = acc[acc.length - 1]
+    if (last && last.name === p.group) last.pages.push(p)
+    else acc.push({ name: p.group, pages: [p] })
+    return acc
+  }, [])
+  const href = (p: PageDef) => '/' + p.key
 
   return (
     <div className="app">
@@ -114,10 +168,47 @@ export default function App() {
           <span className="app-logo-mark">ACE</span> Portaal
         </div>
         <nav className="app-nav" aria-label="Hoofdmenu">
-          {visible.map((p) => (
-            <button key={p.key} className={page === p.key ? 'active' : ''} aria-current={page === p.key ? 'page' : undefined} onClick={() => setPage(p.key)}>
-              <Icon name={p.icon} /> {p.label}
-            </button>
+          {groups.map((g) => (
+            <div key={g.name} className="app-nav-group">
+              {groups.length > 1 &&
+                (GROUP_DEPT[g.name] && deptsWithTiles.has(GROUP_DEPT[g.name]) ? (
+                  <a
+                    href={`/afdeling/${GROUP_DEPT[g.name]}`}
+                    className={`app-nav-head link ${dept === GROUP_DEPT[g.name] ? 'active' : ''}`}
+                    aria-current={dept === GROUP_DEPT[g.name] ? 'page' : undefined}
+                    title={`Dashboard ${g.name}`}
+                    onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+                      e.preventDefault()
+                      go(`/afdeling/${GROUP_DEPT[g.name]}`)
+                    }}
+                  >
+                    {g.name}
+                  </a>
+                ) : (
+                  <div className="app-nav-head">{g.name}</div>
+                ))}
+              {g.pages.map((p) => (
+                <a
+                  key={p.key}
+                  href={href(p)}
+                  className={page === p.key ? 'active' : ''}
+                  aria-current={page === p.key ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+                    e.preventDefault()
+                    go(href(p))
+                  }}
+                >
+                  <Icon name={p.icon} /> <span className="grow">{p.label}</span>
+                  {p.key === 'facturen' && toApprove > 0 && (
+                    <span className="count" title={`${toApprove} facturen wachten op jouw goedkeuring`}>
+                      {toApprove}
+                    </span>
+                  )}
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="app-user">
@@ -131,7 +222,9 @@ export default function App() {
             title="Afmelden"
             onClick={() => {
               api.clearToken()
+              forgetLayout()
               setUser(null)
+              go('/', true)
             }}
           >
             <Icon name="afmelden" />
@@ -140,22 +233,50 @@ export default function App() {
       </aside>
       <div className="app-body">
         <div className="app-top">
-          <span className="crumbs">Portaal / {current?.label ?? ''}</span>
+          <span className="crumbs">
+            {current ? (
+              <>
+                {current.group} / <strong>{current.label}</strong>
+              </>
+            ) : deptLabel ? (
+              <>
+                {deptLabel} / <strong>Dashboard</strong>
+              </>
+            ) : (
+              'Portaal'
+            )}
+          </span>
+          <button className="qs-open" onClick={() => setSearching(true)} aria-label="Snelzoeken">
+            <Icon name="zoeken" />
+            <span className="grow">Zoeken…</span>
+            <kbd>{isMac ? '⌘' : 'Ctrl'} K</kbd>
+          </button>
         </div>
-      <main>
-        {!features && <p className="muted">Laden…</p>}
-        {page === 'dashboard' && features?.dashboard && <Dashboard features={features} onOpen={setPage} />}
-        {page === 'facturen' && (features?.facturen || features?.afd_boekhouding) && <Invoices me={user} features={features} />}
-        {page === 'planning' && features?.afd_productieplanning && <Planning />}
-        {page === 'leveringen' && features?.afd_magazijn && <Deliveries />}
-        {page === 'archive' && features?.archief && <Archive features={features} isAdmin={user.is_admin} />}
-        {page === 'dossiers' && features?.dossiers && <Dossiers />}
-        {page === 'regulations' && features?.regelgeving && <Regulations />}
-        {page === 'templates' && features?.sjablonen && <Templates />}
-        {page === 'admin' && user.is_admin && <Admin me={user} />}
-        {features && visible.length === 0 && <p className="muted">Er staat nog geen enkele functie aan voor jou. Vraag het aan de beheerder.</p>}
-      </main>
+        <main>
+          {!features && <p className="muted">Laden…</p>}
+          {page === 'dashboard' && ctx && <Dashboard {...ctx} />}
+          {dept && ctx && <DeptDashboard key={dept} dept={dept} {...ctx} />}
+          {page === 'facturen' && features && <Invoices me={user} features={features} />}
+          {page === 'planning' && <Planning />}
+          {page === 'leveringen' && <Deliveries />}
+          {page === 'archief' && features && <Archive features={features} isAdmin={user.is_admin} />}
+          {page === 'dossiers' && <Dossiers />}
+          {page === 'regelgeving' && <Regulations />}
+          {page === 'sjablonen' && <Templates />}
+          {page === 'beheer' && <Admin me={user} />}
+          {features && visible.length === 0 && <p className="muted">Er staat nog geen enkele functie aan voor jou. Vraag het aan de beheerder.</p>}
+        </main>
       </div>
+      {searching && features && (
+        <QuickSearch
+          features={features}
+          pages={[
+            ...visible.map((p) => ({ label: p.label, group: p.group, icon: p.icon, path: href(p) })),
+            ...DEPARTMENTS.filter((d) => deptsWithTiles.has(d.key)).map((d) => ({ label: `Dashboard ${d.label}`, group: d.label, icon: 'dashboard' as const, path: `/afdeling/${d.key}` })),
+          ]}
+          onClose={() => setSearching(false)}
+        />
+      )}
     </div>
   )
 }

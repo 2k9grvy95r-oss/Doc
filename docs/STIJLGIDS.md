@@ -19,8 +19,19 @@ voor alle afdelingen. Wijk er alleen van af als Nico dat vraagt.
 2. **Gebruik de bestaande klassen** voordat je nieuwe CSS schrijft: `card`, `stack`, `row`,
    `row spread`, `buttons`, `tiles`/`tile`, `badge`, `chip`, `subtabs`, `dash-grid`, `columns`.
 3. **Nieuwe pagina in het menu**: voeg ze toe aan `PAGES` in `App.tsx` met een label, een icoon uit
-   `Icon.tsx` en de feature (`afd_<afdeling>`) die ze afschermt.
+   `Icon.tsx`, de menugroep (afdeling, bv. `Kwaliteit`) en de feature (`afd_<afdeling>`) die ze afschermt.
+   De sleutel is meteen het adres (`/facturen`).
 4. **Taal**: alle tekst in het Nederlands, kort en in gewone woorden.
+5. **Adressen**: tabbladen en geopende items staan in het adres via `useSegment` / `useIdSegment` uit
+   `frontend/src/nav.ts` (bv. `/facturen/goedkeuren/12`), zodat terugknop, F5 en doorgestuurde links werken.
+   Naar een ander scherm gaan met `go('/…')`, niet met eigen toestand.
+6. **Snelzoeken (Ctrl+K)**: een nieuwe module die iets zoekbaars heeft, voegt een groep toe in
+   `backend/app/routes/search.py` (met dezelfde rechten als op het eigen scherm) en een adres in
+   `frontend/src/QuickSearch.tsx`.
+7. **Dashboards**: elke afdeling heeft een dashboard (`/afdeling/<afdeling>`, klik op het kopje in het menu).
+   Een nieuwe tegel (`tegel` = kerncijfer, 1 kolom) of lijst (`blok`, 2 kolommen) komt in `WIDGETS` in
+   `frontend/src/widgets.tsx` met de afdeling en wie ze mag zien. Gebruikers zetten ze met de ster op hun
+   eigen dashboard en kunnen ze daar verslepen of weghalen.
 
 ## Kleuren
 
