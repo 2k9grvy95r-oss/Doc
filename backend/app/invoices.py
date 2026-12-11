@@ -340,3 +340,66 @@ def read_in_background(session_factory, erp_factory, ai_factory, invoice_id: int
                 if inv is not None:
                     inv.ai_status, inv.ai_note = "fout", str(exc)[:2000]
                     db.commit()
+
+
+# ---------- na inboeken: in het documentenarchief ----------
+
+
+def _n(v: float | None) -> str:
+    return "" if v is None else f"{v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def archive_note(inv: PurchaseInvoice) -> str:
+    """Alle factuurgegevens als tekst, zodat het archief erop kan zoeken."""
+    kind = "Creditnota" if inv.doc_type == "creditnota" else "Factuur"
+    head = [
+        f"{kind} {inv.invoice_number} van {inv.supplier_name} (leverancier {inv.supplier_num}, btw {inv.supplier_vat})",
+        f"Factuurdatum {inv.invoice_date or '-'}, vervaldatum {inv.due_date or '-'}",
+        f"Bedrag excl. btw {_n(inv.total_excl)} {inv.currency}, btw {_n(inv.total_vat)}, incl. btw {_n(inv.total_incl)}",
+        f"Bestelbon {inv.po_num or '-'}, {inv.kind}, mededeling {inv.payment_ref or '-'}",
+        f"Goedgekeurd door {inv.approved_by or '-'}, ingeboekt door {inv.booked_by} met boekingsnummer {inv.booking_number}",
+    ]
+    if inv.remark:
+        head.append(f"Opmerking: {inv.remark}")
+    lines = []
+    for x in inv.lines:
+        parts = [f"{x.position}.", x.item_num, x.supplier_item_num, x.description,
+                 f"aantal {_n(x.quantity)} {x.unit}".strip(), f"prijs {_n(x.unit_price)}", f"bedrag {_n(x.amount)}"]
+        if x.project:
+            parts.append(f"project {x.project}")
+        lines.append(" ".join(p for p in parts if p))
+    return "\n".join(head + ["Lijnen:"] + lines)[:5000]
+
+
+def archive_invoice(db: Session, inv: PurchaseInvoice, user: str) -> None:
+    """Zet de ingeboekte factuur (pdf, anders de Peppol-XML) in het archief, gekoppeld aan leverancier,
+    bestelbon en artikels. Lukt dat niet, dan blijft de factuur gewoon ingeboekt."""
+    from .models import ArchiveDoc, ArchiveLink
+
+    sha, name = (inv.pdf_sha, inv.pdf_name or "factuur.pdf") if inv.pdf_sha else (inv.xml_sha, f"{inv.invoice_number or 'factuur'}.xml")
+    if not sha:
+        return
+    try:
+        content = archive.read(sha)
+        kind = "Creditnota" if inv.doc_type == "creditnota" else "Factuur"
+        doc = inv.archive_doc_id and db.get(ArchiveDoc, inv.archive_doc_id)
+        if not doc:
+            doc = archive.new_document(db, name, content, user, "factuur", "boekhouding",
+                                       title=f"{kind} {inv.supplier_name} {inv.invoice_number}".strip()[:500])
+        doc.note = archive_note(inv)
+        wanted = {("leverancier", inv.supplier_num): inv.supplier_name}
+        if inv.po_num:
+            wanted[("order", inv.po_num)] = f"Bestelbon {inv.po_num}"
+        for x in inv.lines:
+            if x.item_num:
+                wanted.setdefault(("artikel", x.item_num[:100]), x.description[:255])
+        have = {(lk.kind, lk.key) for lk in doc.links}
+        for (k, key), label in wanted.items():
+            if key and (k, key) not in have:
+                doc.links.append(ArchiveLink(kind=k, key=key, label=(label or "")[:255]))
+        db.flush()
+        inv.archive_doc_id = doc.id
+        event(inv, user, "in archief", f"document {doc.id}")
+    except archive.ArchiveError as exc:
+        log.warning("Factuur %s niet in het archief gezet: %s", inv.id, exc)
+        event(inv, user, "niet in archief", str(exc))

@@ -860,6 +860,7 @@ export type InvoiceDetail = InvoiceSummary & {
   payment_ref: string
   ai_status: '' | 'nieuw' | 'bezig' | 'handmatig' | 'klaar' | 'fout'
   ai_note: string
+  archive_doc_id: number | null
   lines_detail: InvoiceLine[]
   events: { user: string; action: string; text: string; at: string }[]
   can_approve: boolean

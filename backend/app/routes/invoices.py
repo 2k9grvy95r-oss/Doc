@@ -74,7 +74,7 @@ def _detail(db: Session, inv: PurchaseInvoice, user: User) -> dict:
     return {
         **_summary(db, inv, names, user),
         "supplier_vat": inv.supplier_vat, "total_vat": inv.total_vat, "payment_ref": inv.payment_ref,
-        "ai_status": inv.ai_status, "ai_note": inv.ai_note,
+        "ai_status": inv.ai_status, "ai_note": inv.ai_note, "archive_doc_id": inv.archive_doc_id,
         "lines_detail": [
             {"id": x.id, "position": x.position, "description": x.description, "item_num": x.item_num,
              "supplier_item_num": x.supplier_item_num, "quantity": x.quantity, "unit": x.unit,
@@ -245,6 +245,7 @@ def book(invoice_id: int, body: BookIn, user: User = Depends(bookkeeper), db: Se
     inv.status, inv.booking_number = "ingeboekt", body.booking_number.strip()
     inv.booked_by, inv.booked_at = user.name, invoices.now()
     invoices.event(inv, user.name, "ingeboekt", inv.booking_number)
+    invoices.archive_invoice(db, inv, user.name)
     db.commit()
     return _detail(db, inv, user)
 
