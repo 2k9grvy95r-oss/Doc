@@ -51,117 +51,7 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   )
 }
 
-function Articles() {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<api.ArticleSummary[]>([])
-  const [selected, setSelected] = useState<api.ArticleDetail | null>(null)
-  const [error, setError] = useState('')
-
-  async function search(e: FormEvent) {
-    e.preventDefault()
-    setError('')
-    setSelected(null)
-    try {
-      setResults(await api.searchArticles(query))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Zoeken mislukt')
-    }
-  }
-
-  async function open(itemNum: string) {
-    setError('')
-    try {
-      setSelected(await api.getArticle(itemNum))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Artikel laden mislukt')
-    }
-  }
-
-  return (
-    <div className="columns">
-      <section className="card">
-        <h2>Artikels uit het ERP</h2>
-        <form className="search" onSubmit={search}>
-          <input placeholder="Artikelnummer of omschrijving" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button>Zoeken</button>
-        </form>
-        {error && <p className="error">{error}</p>}
-        <table>
-          <thead>
-            <tr>
-              <th>Artikel</th>
-              <th>Omschrijving</th>
-            </tr>
-          </thead>
-          <tbody>
-            {results.map((a) => (
-              <tr key={a.item_num} onClick={() => open(a.item_num)} className={selected?.item_num === a.item_num ? 'active' : ''}>
-                <td>{a.item_num}</td>
-                <td>{a.description}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      {selected && (
-        <section className="card">
-          <h2>{selected.item_num}</h2>
-          <p>{selected.description}</p>
-          {selected.description2 && <p className="muted">{selected.description2}</p>}
-          <dl>
-            <dt>Groepen</dt>
-            <dd>{selected.groups.filter(Boolean).join(' / ') || '–'}</dd>
-            <dt>Eenheid</dt>
-            <dd>{selected.stock_unit || '–'}</dd>
-            <dt>Gewicht</dt>
-            <dd>{selected.weight ?? '–'}</dd>
-            <dt>Land van oorsprong</dt>
-            <dd>{selected.origin_country || '–'}</dd>
-            <dt>EAN</dt>
-            <dd>{selected.ean_codes.join(', ') || '–'}</dd>
-            <dt>Verpakking</dt>
-            <dd>
-              {selected.packaging
-                ? `${selected.packaging.quantity ?? '?'} ${selected.stock_unit} / ${selected.packaging.unit}`
-                : '–'}
-            </dd>
-          </dl>
-          <h3>DoC in Word</h3>
-          <div className="buttons">
-            {api.LANGUAGES.map((lang) => (
-              <button
-                key={lang}
-                onClick={() =>
-                  api.downloadProductfiche(selected.item_num, lang).catch((err) =>
-                    setError(err instanceof Error ? err.message : 'Maken mislukt'),
-                  )
-                }
-              >
-                {lang.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          <p className="muted">
-            Het productdeel komt uit het ERP. Velden tussen [haken] komen later uit de leveranciers-DoC.
-          </p>
-          <h3>Specificaties</h3>
-          <table>
-            <tbody>
-              {selected.specifications.map((s) => (
-                <tr key={s.spec_id}>
-                  <td>{s.name || s.spec_id}</td>
-                  <td>{s.value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </div>
-  )
-}
-
-export type Page = 'dashboard' | 'facturen' | 'planning' | 'leveringen' | 'archive' | 'dossiers' | 'regulations' | 'articles' | 'templates' | 'admin'
+export type Page = 'dashboard' | 'facturen' | 'planning' | 'leveringen' | 'archive' | 'dossiers' | 'regulations' | 'templates' | 'admin'
 const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
   { key: 'dashboard', label: 'Dashboard', feature: ['dashboard'] },
   { key: 'facturen', label: 'Facturen', feature: ['facturen', 'afd_boekhouding'] },
@@ -170,7 +60,6 @@ const PAGES: { key: Page; label: string; feature?: api.FeatureKey[] }[] = [
   { key: 'archive', label: 'Archief', feature: ['archief'] },
   { key: 'dossiers', label: 'Dossiers', feature: ['dossiers'] },
   { key: 'regulations', label: 'Regelgeving', feature: ['regelgeving'] },
-  { key: 'articles', label: 'Artikels', feature: ['artikels'] },
   { key: 'templates', label: 'Sjablonen', feature: ['sjablonen'] },
   { key: 'admin', label: 'Beheer' },
 ]
@@ -240,7 +129,6 @@ export default function App() {
         {page === 'archive' && features?.archief && <Archive features={features} isAdmin={user.is_admin} />}
         {page === 'dossiers' && features?.dossiers && <Dossiers />}
         {page === 'regulations' && features?.regelgeving && <Regulations />}
-        {page === 'articles' && features?.artikels && <Articles />}
         {page === 'templates' && features?.sjablonen && <Templates />}
         {page === 'admin' && user.is_admin && <Admin me={user} />}
         {features && visible.length === 0 && <p className="muted">Er staat nog geen enkele functie aan voor jou. Vraag het aan de beheerder.</p>}

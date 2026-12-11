@@ -387,7 +387,7 @@ export const createUser = (email: string, name: string, password: string) =>
   request<User>('/api/users', json('POST', { email, name, password }))
 
 // ---- Functies en dashboard ----
-export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'artikels' | 'sjablonen' | 'archief' | 'facturen' | `afd_${string}`
+export type FeatureKey = 'dashboard' | 'zonder_doc' | 'dossiers' | 'regelgeving' | 'sjablonen' | 'archief' | 'facturen' | `afd_${string}`
 export type Features = Record<FeatureKey, boolean>
 export const myFeatures = () => request<Features>('/api/features/me')
 export type FeatureMatrix = {
@@ -993,3 +993,22 @@ export type PoDetail = {
   }[]
 }
 export const invoicePurchaseOrder = (id: number) => request<PoDetail>(`/api/facturen/${id}/bestelbon`)
+
+export type FolderImport = {
+  running: boolean
+  folder: string
+  dry_run: boolean
+  started_by: string
+  started_at: string | null
+  finished_at: string | null
+  progress: string
+  new: number
+  versions: number
+  unchanged: number
+  skipped: string[]
+  errors: string[]
+  failed: string
+}
+export const folderImportStatus = () => request<FolderImport>('/api/archive/import-folder')
+export const startFolderImport = (data: { folder: string; doc_type: string; department: string; link_kind: string; dry_run: boolean }) =>
+  request<FolderImport>('/api/archive/import-folder', json('POST', data))

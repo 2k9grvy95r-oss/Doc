@@ -62,25 +62,46 @@ function LinksEditor({ meta, links, onChange }: { meta: api.ArchiveMeta; links: 
   )
 }
 
-function UploadPanel({ meta, files, onDone, onCancel }: { meta: api.ArchiveMeta; files: File[]; onDone: () => void; onCancel: () => void }) {
+/** Eerste submap onder de gekozen map (bv. "Klanten/1200/CMR.pdf" -> "1200"), of '' voor losse bestanden. */
+const subfolder = (f: File) => {
+  const parts = (f.webkitRelativePath || '').split('/')
+  return parts.length > 2 ? parts[1] : ''
+}
+
+function UploadPanel({ meta, files, folder, onDone, onCancel }: { meta: api.ArchiveMeta; files: File[]; folder: boolean; onDone: () => void; onCancel: () => void }) {
   const guess = files.every((f) => /^image\//.test(f.type)) ? 'foto' : /cmr/i.test(files[0]?.name ?? '') ? 'cmr' : /zend/i.test(files[0]?.name ?? '') ? 'zendnota' : ''
   const [docType, setDocType] = useState(guess)
   const [department, setDepartment] = useState('')
   const [links, setLinks] = useState<api.ArchiveLink[]>([])
-  const [busy, setBusy] = useState(false)
+  const [linkKind, setLinkKind] = useState('')
+  const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const subs = new Set(files.map(subfolder).filter(Boolean))
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    setBusy(true)
     setError('')
+    // Per submap opladen (elk met zijn eigen koppeling), in stukken van 50 bestanden.
+    const groups = new Map<string, File[]>()
+    files.forEach((f) => {
+      const k = linkKind ? subfolder(f) : ''
+      groups.set(k, [...(groups.get(k) ?? []), f])
+    })
+    let done = 0
     try {
-      await api.uploadArchive(files, docType, department, links)
+      for (const [sub, group] of groups) {
+        const own = sub ? [...links.filter((l) => !(l.kind === linkKind && l.key === sub)), { kind: linkKind, key: sub.slice(0, 100), label: '' }] : links
+        for (let i = 0; i < group.length; i += 50) {
+          setBusy(`Bezig… ${done} van ${files.length}`)
+          await api.uploadArchive(group.slice(i, i + 50), docType, department, own)
+          done += Math.min(50, group.length - i)
+        }
+      }
       onDone()
     } catch (err) {
-      setError(errorText(err, 'Opladen mislukt'))
+      setError(`${errorText(err, 'Opladen mislukt')}${done ? ` (${done} van ${files.length} bestanden waren al opgeladen)` : ''}`)
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -88,8 +109,12 @@ function UploadPanel({ meta, files, onDone, onCancel }: { meta: api.ArchiveMeta;
     <form className="card stack upload-panel" onSubmit={submit}>
       <h3>
         {files.length} {files.length === 1 ? 'bestand' : 'bestanden'} opladen
+        {folder && subs.size > 0 && ` uit ${subs.size} submappen`}
       </h3>
-      <div className="muted small">{files.map((f) => f.name).join(', ')}</div>
+      <div className="muted small">
+        {files.slice(0, 20).map((f) => f.webkitRelativePath || f.name).join(', ')}
+        {files.length > 20 && ` en nog ${files.length - 20}`}
+      </div>
       <div className="row">
         <label>
           Soort
@@ -113,19 +138,325 @@ function UploadPanel({ meta, files, onDone, onCancel }: { meta: api.ArchiveMeta;
             ))}
           </select>
         </label>
+        {folder && subs.size > 0 && (
+          <label>
+            Naam van de submap is
+            <select value={linkKind} onChange={(e) => setLinkKind(e.target.value)}>
+              <option value="">niet koppelen</option>
+              {Object.entries(meta.link_kinds).map(([k, v]) => (
+                <option key={k} value={k}>
+                  een {v.toLowerCase()}nummer
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       <div>
-        <div className="small">Koppelen aan</div>
+        <div className="small">{folder ? 'Alle bestanden ook koppelen aan' : 'Koppelen aan'}</div>
         <LinksEditor meta={meta} links={links} onChange={setLinks} />
       </div>
       {error && <p className="error">{error}</p>}
       <div className="buttons">
-        <button disabled={busy || !docType}>{busy ? 'Bezig…' : 'Opladen'}</button>
-        <button type="button" className="link" onClick={onCancel}>
+        <button disabled={!!busy || !docType}>{busy || 'Opladen'}</button>
+        <button type="button" className="link" onClick={onCancel} disabled={!!busy}>
           Annuleren
         </button>
       </div>
     </form>
+  )
+}
+
+/** Netwerkmap die de server zelf leest (enkel beheerders). Eerst een proef, dan echt. */
+function ServerFolderImport({ meta, onDone }: { meta: api.ArchiveMeta; onDone: () => void }) {
+  const [folder, setFolder] = useState('')
+  const [docType, setDocType] = useState('')
+  const [department, setDepartment] = useState('')
+  const [linkKind, setLinkKind] = useState('')
+  const [state, setState] = useState<api.FolderImport | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.folderImportStatus().then(setState, () => setState(null))
+  }, [])
+  useEffect(() => {
+    if (!state?.running) return
+    const t = window.setTimeout(() => api.folderImportStatus().then((s) => {
+      setState(s)
+      if (!s.running && !s.dry_run) onDone()
+    }, () => undefined), 1500)
+    return () => window.clearTimeout(t)
+  }, [state, onDone])
+
+  async function start(dry_run: boolean) {
+    setError('')
+    try {
+      setState(await api.startFolderImport({ folder, doc_type: docType, department, link_kind: linkKind, dry_run }))
+    } catch (err) {
+      setError(errorText(err, 'Starten mislukt'))
+    }
+  }
+
+  const sameAsProof = state && !state.running && state.dry_run && !state.failed && state.folder === folder.trim().replace(/^"|"$/g, '')
+  return (
+    <div className="stack">
+      <p className="muted small">
+        De server leest de map zelf en zet alle bestanden (ook in submappen) over. De map blijft ongewijzigd. Opnieuw starten is veilig: wat al
+        overgezet is, wordt overgeslagen; gewijzigde bestanden worden een nieuwe versie.
+      </p>
+      <label>
+        Map
+        <input placeholder="\\server\share\CMR" value={folder} onChange={(e) => setFolder(e.target.value)} />
+      </label>
+      <div className="row">
+        <label>
+          Soort
+          <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+            <option value="">Kies…</option>
+            {Object.entries(meta.doc_types).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Afdeling
+          <select value={department} onChange={(e) => setDepartment(e.target.value)}>
+            <option value="">–</option>
+            {Object.entries(meta.departments).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Naam van de eerste submap is
+          <select value={linkKind} onChange={(e) => setLinkKind(e.target.value)}>
+            <option value="">niet koppelen</option>
+            {Object.entries(meta.link_kinds).map(([k, v]) => (
+              <option key={k} value={k}>
+                een {v.toLowerCase()}nummer
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="buttons">
+        <button className="secondary" disabled={!folder.trim() || !docType || !!state?.running} onClick={() => start(true)}>
+          Proef (enkel tellen)
+        </button>
+        <button disabled={!folder.trim() || !docType || !!state?.running || !sameAsProof} onClick={() => start(false)} title={sameAsProof ? '' : 'Doe eerst een proef met deze map'}>
+          Overzetten
+        </button>
+      </div>
+      {state && state.started_at && (
+        <div className="card stack small">
+          <strong>
+            {state.dry_run ? 'Proef' : 'Overzetting'} van {state.folder} ({state.started_by})
+          </strong>
+          {state.running && <span>{state.progress}</span>}
+          {state.failed && <p className="error">{state.failed}</p>}
+          {!state.running && !state.failed && (
+            <span>
+              {state.dry_run ? 'Zou nieuw zijn' : 'Nieuw'}: {state.new} · {state.dry_run ? 'zou een nieuwe versie zijn' : 'nieuwe versies'}: {state.versions} · al
+              overgezet: {state.unchanged} · overgeslagen: {state.skipped.length} · fouten: {state.errors.length}
+            </span>
+          )}
+          {[...state.errors.map((x) => `Fout: ${x}`), ...state.skipped.map((x) => `Overgeslagen: ${x}`)].slice(0, 50).map((x) => (
+            <div key={x} className="muted">
+              {x}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type ImportMode = 'bestanden' | 'map' | 'server'
+
+function ImportDialog({ meta, isAdmin, onDone, onClose }: { meta: api.ArchiveMeta; isAdmin: boolean; onDone: () => void; onClose: () => void }) {
+  const [mode, setMode] = useState<ImportMode>('bestanden')
+  const [files, setFiles] = useState<File[] | null>(null)
+  const [over, setOver] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  const folderPicker = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Een map kiezen in de browser kan enkel met dit (niet-standaard) attribuut.
+    folderPicker.current?.setAttribute('webkitdirectory', '')
+  }, [mode])
+
+  const options: [ImportMode, string, string][] = [
+    ['bestanden', 'Bestanden', 'Een of meer bestanden van je pc'],
+    ['map', 'Map van je pc', 'Een hele map met submappen, bv. een map per klant'],
+    ...(isAdmin ? [['server', 'Netwerkmap', 'Een map op de netwerkshare, door de server overgezet'] as [ImportMode, string, string]] : []),
+  ]
+  const pick = (list: FileList | null) => {
+    const chosen = Array.from(list ?? [])
+    if (chosen.length) setFiles(chosen)
+  }
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="card modal stack" onClick={(e) => e.stopPropagation()}>
+        <div className="row spread">
+          <h2>Importeren in het archief</h2>
+          <button className="link" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="import-options">
+          {options.map(([k, label, hint]) => (
+            <button
+              key={k}
+              className={`import-option ${mode === k ? 'on' : ''}`}
+              onClick={() => {
+                setMode(k)
+                setFiles(null)
+              }}
+            >
+              <strong>{label}</strong>
+              <span className="muted small">{hint}</span>
+            </button>
+          ))}
+        </div>
+        {mode === 'server' && <ServerFolderImport meta={meta} onDone={onDone} />}
+        {mode !== 'server' && !files && (
+          <div
+            className={`dropzone ${over ? 'over' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setOver(true)
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e: DragEvent) => {
+              e.preventDefault()
+              setOver(false)
+              pick(e.dataTransfer.files)
+            }}
+          >
+            {mode === 'bestanden' ? (
+              <>
+                Sleep bestanden hierheen (PDF, Word, Excel, foto's…) of{' '}
+                <button className="link" onClick={() => picker.current?.click()}>
+                  kies bestanden
+                </button>
+              </>
+            ) : (
+              <button className="secondary" onClick={() => folderPicker.current?.click()}>
+                Kies een map
+              </button>
+            )}
+            <input ref={picker} type="file" multiple hidden onChange={(e) => (pick(e.target.files), (e.target.value = ''))} />
+            <input ref={folderPicker} type="file" multiple hidden onChange={(e) => (pick(e.target.files), (e.target.value = ''))} />
+          </div>
+        )}
+        {mode !== 'server' && files && (
+          <UploadPanel
+            meta={meta}
+            files={files}
+            folder={mode === 'map'}
+            onCancel={() => setFiles(null)}
+            onDone={() => {
+              setFiles(null)
+              onDone()
+              onClose()
+            }}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Artikel uit het ERP met zijn documenten in het archief (vroeger het tabblad Artikels). */
+function ArticlePanel({ meta, itemNum, onOpenDoc, onClose }: { meta: api.ArchiveMeta; itemNum: string; onOpenDoc: (id: number) => void; onClose: () => void }) {
+  const [a, setA] = useState<api.ArticleDetail | null>(null)
+  const [docs, setDocs] = useState<api.ArchiveDoc[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.getArticle(itemNum).then(setA, (err) => setError(errorText(err, 'Artikel laden mislukt')))
+    api.searchArchive({ kind: 'artikel', key: itemNum }).then((r) => setDocs(r.items), () => setDocs([]))
+  }, [itemNum])
+
+  return (
+    <aside className="card archive-detail stack">
+      <div className="row spread">
+        <h2>Artikel {itemNum}</h2>
+        <button className="link" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {!a && !error && <p className="muted">Laden…</p>}
+      {a && (
+        <>
+          <div>
+            {a.description}
+            {a.description2 && <div className="muted small">{a.description2}</div>}
+          </div>
+          <dl>
+            <dt>Groepen</dt>
+            <dd>{a.groups.filter(Boolean).join(' / ') || '–'}</dd>
+            <dt>Eenheid</dt>
+            <dd>{a.stock_unit || '–'}</dd>
+            <dt>Gewicht</dt>
+            <dd>{a.weight ?? '–'}</dd>
+            <dt>Land van oorsprong</dt>
+            <dd>{a.origin_country || '–'}</dd>
+            <dt>EAN</dt>
+            <dd>{a.ean_codes.join(', ') || '–'}</dd>
+            <dt>Verpakking</dt>
+            <dd>{a.packaging ? `${a.packaging.quantity ?? '?'} ${a.stock_unit} / ${a.packaging.unit}` : '–'}</dd>
+          </dl>
+        </>
+      )}
+      <div>
+        <div className="small">Documenten in het archief</div>
+        {docs === null && <span className="muted small">Laden…</span>}
+        {docs?.length === 0 && <span className="muted small">Nog geen documenten gekoppeld aan dit artikel.</span>}
+        {docs?.map((d) => (
+          <div key={d.id}>
+            <button className="link" onClick={() => onOpenDoc(d.id)}>
+              <span className={`doc-icon ${d.doc_type}`}>{ICON[d.doc_type] ?? 'DOC'}</span> {d.title}
+            </button>{' '}
+            <span className="muted small">{meta.doc_types[d.doc_type]}</span>
+          </div>
+        ))}
+      </div>
+      {a && (
+        <>
+          <div>
+            <div className="small">DoC in Word</div>
+            <div className="buttons">
+              {api.LANGUAGES.map((lang) => (
+                <button key={lang} className="secondary" onClick={() => api.downloadProductfiche(a.item_num, lang).catch((err) => setError(errorText(err, 'Maken mislukt')))}>
+                  {lang.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+          {a.specifications.length > 0 && (
+            <div>
+              <div className="small">Specificaties</div>
+              <table className="small">
+                <tbody>
+                  {a.specifications.map((x) => (
+                    <tr key={x.spec_id} className="static">
+                      <td>{x.name || x.spec_id}</td>
+                      <td>{x.value}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </aside>
   )
 }
 
@@ -295,35 +626,43 @@ function DetailPanel({ meta, id, onChanged, onClose }: { meta: api.ArchiveMeta; 
   )
 }
 
+type Selected = { doc: number } | { article: string } | null
+
 export default function Archive({ features, isAdmin }: { features: api.Features; isAdmin: boolean }) {
   const [meta, setMeta] = useState<api.ArchiveMeta | null>(null)
   const [filter, setFilter] = useState<api.ArchiveFilter>({})
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<{ total: number; items: api.ArchiveDoc[] } | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)
-  const [pending, setPending] = useState<File[] | null>(null)
-  const [over, setOver] = useState(false)
+  const [articles, setArticles] = useState<api.ArticleSummary[] | null>(null)
+  const [articleError, setArticleError] = useState('')
+  const [selected, setSelected] = useState<Selected>(null)
+  const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
-  const picker = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api.archiveMeta().then(setMeta, (err) => setError(errorText(err, 'Laden mislukt')))
   }, [])
 
+  // Niets tonen zolang er niet gezocht of gefilterd is.
+  const searching = !!(filter.q || filter.doc_type || filter.department || filter.kind)
   const load = useCallback(() => {
+    if (!searching) {
+      setResult(null)
+      return
+    }
     api.searchArchive({ ...filter }).then(setResult, (err) => setError(errorText(err, 'Zoeken mislukt')))
-  }, [filter])
+  }, [filter, searching])
   useEffect(load, [load])
+
+  useEffect(() => {
+    setArticles(null)
+    setArticleError('')
+    if (!filter.q) return
+    api.searchArticles(filter.q).then(setArticles, (err) => setArticleError(errorText(err, 'Artikels zoeken mislukt')))
+  }, [filter.q])
 
   function set(patch: api.ArchiveFilter) {
     setFilter((f) => ({ ...f, ...patch, offset: 0 }))
-  }
-
-  function drop(e: DragEvent) {
-    e.preventDefault()
-    setOver(false)
-    const files = Array.from(e.dataTransfer.files)
-    if (files.length) setPending(files)
   }
 
   if (!meta) return <section className="card">{error ? <p className="error">{error}</p> : 'Laden…'}</section>
@@ -333,27 +672,34 @@ export default function Archive({ features, isAdmin }: { features: api.Features;
     departments: Object.fromEntries(Object.entries(meta.departments).filter(([k]) => isAdmin || features[`afd_${k}`])),
   }
   const offset = filter.offset ?? 0
+  const selDoc = selected && 'doc' in selected ? selected.doc : null
+  const selArticle = selected && 'article' in selected ? selected.article : null
 
   return (
     <div className={`archive ${selected ? 'with-detail' : ''}`}>
       <div className="stack">
-        <form
-          className="search"
-          onSubmit={(e) => {
-            e.preventDefault()
-            set({ q: query })
-          }}
-        >
-          <input placeholder="Zoek in naam, inhoud, artikel, klant, order, zending…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <button>Zoeken</button>
-        </form>
+        <div className="row tight">
+          <form
+            className="search grow"
+            onSubmit={(e) => {
+              e.preventDefault()
+              set({ q: query.trim() })
+            }}
+          >
+            <input autoFocus placeholder="Zoek een artikel of document: nummer, naam, inhoud, klant, order, zending…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button>Zoeken</button>
+          </form>
+          <button className="secondary" onClick={() => setImporting(true)}>
+            Importeren…
+          </button>
+        </div>
         <div className="chips">
           <span className="muted small">Soort:</span>
           <button className={`chip ${!filter.doc_type ? 'on' : ''}`} onClick={() => set({ doc_type: '' })}>
             Alles
           </button>
           {Object.entries(meta.doc_types).map(([k, v]) => (
-            <button key={k} className={`chip ${filter.doc_type === k ? 'on' : ''}`} onClick={() => set({ doc_type: k })}>
+            <button key={k} className={`chip ${filter.doc_type === k ? 'on' : ''}`} onClick={() => set({ doc_type: filter.doc_type === k ? '' : k })}>
               {v}
             </button>
           ))}
@@ -376,108 +722,130 @@ export default function Archive({ features, isAdmin }: { features: api.Features;
             ))}
           </select>
           {filter.kind && <input placeholder="Nummer (leeg = alle)" defaultValue={filter.key} onBlur={(e) => set({ key: e.target.value.trim() })} style={{ width: 150 }} />}
-        </div>
-        <div
-          className={`dropzone ${over ? 'over' : ''}`}
-          onDragOver={(e) => {
-            e.preventDefault()
-            setOver(true)
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={drop}
-        >
-          Sleep bestanden hierheen (PDF, Word, Excel, foto's…) of{' '}
-          <button className="link" onClick={() => picker.current?.click()}>
-            kies bestanden
-          </button>
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? [])
-              e.target.value = ''
-              if (files.length) setPending(files)
-            }}
-          />
-        </div>
-        {pending && (
-          <UploadPanel
-            meta={mine}
-            files={pending}
-            onCancel={() => setPending(null)}
-            onDone={() => {
-              setPending(null)
-              load()
-            }}
-          />
-        )}
-        {error && <p className="error">{error}</p>}
-        <section className="card flush">
-          <table className="archive-list">
-            <thead>
-              <tr>
-                <th />
-                <th>Document</th>
-                <th>Gekoppeld aan</th>
-                <th>Afdeling</th>
-                <th>Datum</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result?.items.map((d) => (
-                <tr key={d.id} className={selected === d.id ? 'active' : ''} onClick={() => setSelected(d.id)}>
-                  <td>
-                    <span className={`doc-icon ${d.doc_type}`}>{ICON[d.doc_type] ?? 'DOC'}</span>
-                  </td>
-                  <td>
-                    {d.title}
-                    <div className="muted small">
-                      {meta.doc_types[d.doc_type]} · {d.latest.filename}
-                      {d.latest.version > 1 && ` · versie ${d.latest.version}`}
-                    </div>
-                  </td>
-                  <td>
-                    <div className="tags">
-                      {d.links.map((l) => (
-                        <span key={`${l.kind}:${l.key}`} className="tag">
-                          {meta.link_kinds[l.kind]} {l.key}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td>{meta.departments[d.department] ?? ''}</td>
-                  <td className="nowrap muted small">{when(d.created_at)}</td>
-                </tr>
-              ))}
-              {result && result.items.length === 0 && (
-                <tr className="static">
-                  <td colSpan={5} className="muted">
-                    Niets gevonden.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          {result && result.total > PAGE && (
-            <div className="row spread pager">
-              <span className="muted small">
-                {offset + 1}–{Math.min(offset + PAGE, result.total)} van {result.total}
-              </span>
-              <span className="buttons">
-                <button className="secondary" disabled={offset === 0} onClick={() => setFilter((f) => ({ ...f, offset: Math.max(0, offset - PAGE) }))}>
-                  Vorige
-                </button>
-                <button className="secondary" disabled={offset + PAGE >= result.total} onClick={() => setFilter((f) => ({ ...f, offset: offset + PAGE }))}>
-                  Volgende
-                </button>
-              </span>
-            </div>
+          {searching && (
+            <button
+              className="link small"
+              onClick={() => {
+                setQuery('')
+                setFilter({})
+                setSelected(null)
+              }}
+            >
+              Wissen
+            </button>
           )}
-        </section>
+        </div>
+        {error && <p className="error">{error}</p>}
+        {!searching && <p className="muted">Zoek een artikel of document, of kies een soort of afdeling om te beginnen.</p>}
+        {filter.q && (articles?.length || articleError) ? (
+          <section className="card flush">
+            <table className="archive-list">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Artikel</th>
+                  <th>Omschrijving</th>
+                </tr>
+              </thead>
+              <tbody>
+                {articleError && (
+                  <tr className="static">
+                    <td colSpan={3} className="error">
+                      {articleError}
+                    </td>
+                  </tr>
+                )}
+                {articles?.map((x) => (
+                  <tr key={x.item_num} className={selArticle === x.item_num ? 'active' : ''} onClick={() => setSelected({ article: x.item_num })}>
+                    <td>
+                      <span className="doc-icon artikel">ART</span>
+                    </td>
+                    <td className="nowrap">{x.item_num}</td>
+                    <td>
+                      {x.description}
+                      {x.groups.filter(Boolean).length > 0 && <div className="muted small">{x.groups.filter(Boolean).join(' / ')}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ) : null}
+        {searching && (
+          <section className="card flush">
+            <table className="archive-list">
+              <thead>
+                <tr>
+                  <th />
+                  <th>Document</th>
+                  <th>Gekoppeld aan</th>
+                  <th>Afdeling</th>
+                  <th>Datum</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result?.items.map((d) => (
+                  <tr key={d.id} className={selDoc === d.id ? 'active' : ''} onClick={() => setSelected({ doc: d.id })}>
+                    <td>
+                      <span className={`doc-icon ${d.doc_type}`}>{ICON[d.doc_type] ?? 'DOC'}</span>
+                    </td>
+                    <td>
+                      {d.title}
+                      <div className="muted small">
+                        {meta.doc_types[d.doc_type]} · {d.latest.filename}
+                        {d.latest.version > 1 && ` · versie ${d.latest.version}`}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="tags">
+                        {d.links.map((l) => (
+                          <span key={`${l.kind}:${l.key}`} className="tag">
+                            {meta.link_kinds[l.kind]} {l.key}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>{meta.departments[d.department] ?? ''}</td>
+                    <td className="nowrap muted small">{when(d.created_at)}</td>
+                  </tr>
+                ))}
+                {!result && (
+                  <tr className="static">
+                    <td colSpan={5} className="muted">
+                      Zoeken…
+                    </td>
+                  </tr>
+                )}
+                {result && result.items.length === 0 && (
+                  <tr className="static">
+                    <td colSpan={5} className="muted">
+                      Geen documenten gevonden.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {result && result.total > PAGE && (
+              <div className="row spread pager">
+                <span className="muted small">
+                  {offset + 1}–{Math.min(offset + PAGE, result.total)} van {result.total}
+                </span>
+                <span className="buttons">
+                  <button className="secondary" disabled={offset === 0} onClick={() => setFilter((f) => ({ ...f, offset: Math.max(0, offset - PAGE) }))}>
+                    Vorige
+                  </button>
+                  <button className="secondary" disabled={offset + PAGE >= result.total} onClick={() => setFilter((f) => ({ ...f, offset: offset + PAGE }))}>
+                    Volgende
+                  </button>
+                </span>
+              </div>
+            )}
+          </section>
+        )}
       </div>
-      {selected && <DetailPanel key={selected} meta={mine} id={selected} onChanged={load} onClose={() => setSelected(null)} />}
+      {selDoc !== null && <DetailPanel key={selDoc} meta={mine} id={selDoc} onChanged={load} onClose={() => setSelected(null)} />}
+      {selArticle !== null && <ArticlePanel key={selArticle} meta={meta} itemNum={selArticle} onOpenDoc={(id) => setSelected({ doc: id })} onClose={() => setSelected(null)} />}
+      {importing && <ImportDialog meta={mine} isAdmin={isAdmin} onDone={load} onClose={() => setImporting(false)} />}
     </div>
   )
 }

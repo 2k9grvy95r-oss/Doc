@@ -1,4 +1,6 @@
 import json
+import os
+import threading
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
@@ -9,9 +11,10 @@ from sqlalchemy.orm import Session, selectinload
 from ..archive import (DEPARTMENTS, DOC_TYPES, LINK_KINDS, ArchiveError, add_version, audit, check_name, new_document,
                        read)
 from ..config import get_settings
-from ..db import get_db
+from ..db import get_db, get_session_factory
 from ..features import departments_of, effective, require_feature
 from ..models import ArchiveDoc, ArchiveLink, ArchiveVersion, AuditLog, User
+from ..security import require_admin
 from .templates import download_response
 
 router = APIRouter(prefix="/api/archive", tags=["archive"])
@@ -298,3 +301,83 @@ def delete(doc_id: int, db: Session = Depends(get_db), user: User = Depends(memb
     d.deleted = True
     audit(db, user.name, "verwijderd", d.id, d.title)
     db.commit()
+
+
+# --- Netwerkmap overzetten (enkel beheerders) --------------------------------------------------
+# De dienst DocApp leest de map zelf, dus het pad moet bereikbaar zijn voor de account van de
+# dienst (bv. \\server\share\CMR). Het overzetten loopt op de achtergrond; één tegelijk.
+
+class FolderImportIn(BaseModel):
+    folder: str = Field(min_length=1, max_length=1000)
+    doc_type: str
+    department: str = ""
+    link_kind: str = ""
+    dry_run: bool = True
+
+
+class FolderImportStatus(BaseModel):
+    running: bool = False
+    folder: str = ""
+    dry_run: bool = False
+    started_by: str = ""
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    progress: str = ""
+    new: int = 0
+    versions: int = 0
+    unchanged: int = 0
+    skipped: list[str] = []
+    errors: list[str] = []
+    failed: str = ""
+
+
+_import_lock = threading.Lock()
+_import_state = FolderImportStatus()
+
+
+def _run_import(factory, data: FolderImportIn) -> None:
+    global _import_state
+    from ..archive_import import import_folder
+
+    def log(line: str) -> None:
+        _import_state.progress = line.strip()
+
+    try:
+        r = import_folder(factory, data.folder, data.doc_type, data.department, data.link_kind,
+                          dry_run=data.dry_run, log=log)
+        _import_state = _import_state.model_copy(update=dict(
+            new=r.new, versions=r.versions, unchanged=r.unchanged, skipped=r.skipped[:200], errors=r.errors[:200]))
+    except Exception as exc:  # noqa: BLE001 - de fout moet in het scherm komen, niet in het log verdwijnen
+        _import_state.failed = str(exc)
+    finally:
+        _import_state.running = False
+        _import_state.finished_at = datetime.now()
+
+
+@router.post("/import-folder", response_model=FolderImportStatus, status_code=status.HTTP_202_ACCEPTED)
+def import_folder_start(data: FolderImportIn, user: User = Depends(require_admin),
+                        factory=Depends(get_session_factory)):
+    global _import_state
+    if data.doc_type not in DOC_TYPES:
+        raise HTTPException(status_code=400, detail="Kies een soort document")
+    if data.department and data.department not in DEPARTMENTS:
+        raise HTTPException(status_code=400, detail="Onbekende afdeling")
+    if data.link_kind and data.link_kind not in LINK_KINDS:
+        raise HTTPException(status_code=400, detail="Onbekende koppeling")
+    folder = data.folder.strip().strip('"')
+    if not os.path.isdir(folder):
+        raise HTTPException(status_code=400, detail=f"De server vindt de map {folder} niet, of de dienst DocApp "
+                                                    "mag ze niet lezen")
+    with _import_lock:
+        if _import_state.running:
+            raise HTTPException(status_code=409, detail="Er loopt al een overzetting")
+        data.folder = folder
+        _import_state = FolderImportStatus(running=True, folder=folder, dry_run=data.dry_run, started_by=user.name,
+                                           started_at=datetime.now(), progress="Bezig met lezen…")
+    threading.Thread(target=_run_import, args=(factory, data), daemon=True).start()
+    return _import_state
+
+
+@router.get("/import-folder", response_model=FolderImportStatus)
+def import_folder_status(user: User = Depends(require_admin)):
+    return _import_state
