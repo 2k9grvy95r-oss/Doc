@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
+import { useIdSegment, useSegment } from '../nav'
 import { errorText, formatDate, usePolling } from './util'
 import Manual from './Manual'
 
@@ -760,7 +761,7 @@ function List({ items, selected, onSelect }: { items: api.InvoiceSummary[]; sele
 
 function Approve({ me }: { me: api.User }) {
   const [data, setData] = useState<api.MyInvoices | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useIdSegment(2)
   const [error, setError] = useState('')
   const reload = useCallback(() => {
     api.myInvoices().then(setData, (err) => setError(errorText(err, 'Laden mislukt')))
@@ -809,7 +810,7 @@ function Approve({ me }: { me: api.User }) {
 
 function Book() {
   const [data, setData] = useState<api.InvoiceOverview | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useIdSegment(2)
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [numbers, setNumbers] = useState<Record<number, string>>({})
@@ -1189,7 +1190,12 @@ function Settings({ me }: { me: api.User }) {
 
 export default function Invoices({ me, features }: { me: api.User; features: api.Features }) {
   const booker = !!features.afd_boekhouding
-  const [tab, setTab] = useState<'goedkeuren' | 'inboeken' | 'instellingen'>(features.facturen ? 'goedkeuren' : 'inboeken')
+  const allowed = [...(features.facturen ? ['goedkeuren'] : []), ...(booker ? ['inboeken', 'instellingen'] : [])]
+  const [segment, setTab] = useSegment(1)
+  const tab = allowed.includes(segment) ? segment : allowed[0]
+  useEffect(() => {
+    if (tab && segment !== tab) setTab(tab, true)
+  }, [segment, tab, setTab])
   return (
     <div className="stack">
       <div className="row spread">

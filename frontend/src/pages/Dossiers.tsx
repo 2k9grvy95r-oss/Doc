@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import * as api from '../api'
+import { useIdSegment } from '../nav'
 import DocumentView, { SummaryBadges } from './DocumentView'
 import { errorText, formatDate, STATUS_LABEL, usePolling } from './util'
 
@@ -232,7 +233,7 @@ function DossierView({ id, onChanged, onOpenDoc }: { id: number; onChanged: () =
 export default function Dossiers() {
   const [list, setList] = useState<api.Dossier[]>([])
   const [archived, setArchived] = useState(false)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useIdSegment(1)
   const [openDoc, setOpenDoc] = useState<{ id: number; items: { item_num: string }[] } | null>(null)
   const [supplier, setSupplier] = useState<api.SupplierSummary | null>(null)
   const [supplierQuery, setSupplierQuery] = useState('')

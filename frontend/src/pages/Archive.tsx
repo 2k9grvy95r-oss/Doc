@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import * as api from '../api'
+import { go, useQueryParam, useSegment } from '../nav'
 import { errorText } from './util'
 
 const PAGE = 50
@@ -785,12 +786,20 @@ type Selected = { doc: number } | { article: string } | null
 
 export default function Archive({ features, isAdmin }: { features: api.Features; isAdmin: boolean }) {
   const [meta, setMeta] = useState<api.ArchiveMeta | null>(null)
-  const [filter, setFilter] = useState<api.ArchiveFilter>({})
-  const [query, setQuery] = useState('')
+  // De zoekterm staat in het adres (?q=…), zodat F5 en de terugknop de zoekopdracht bewaren.
+  const urlQ = useQueryParam('q')
+  const [filter, setFilter] = useState<api.ArchiveFilter>(urlQ ? { q: urlQ } : {})
+  const [query, setQuery] = useState(urlQ)
   const [result, setResult] = useState<{ total: number; items: api.ArchiveDoc[] } | null>(null)
   const [articles, setArticles] = useState<api.ArticleSummary[] | null>(null)
   const [articleError, setArticleError] = useState('')
-  const [selected, setSelected] = useState<Selected>(null)
+  const [selKind] = useSegment(1)
+  const [selKey] = useSegment(2)
+  const selected: Selected = selKind === 'document' && Number(selKey) > 0 ? { doc: Number(selKey) } : selKind === 'artikel' && selKey ? { article: selKey } : null
+  const setSelected = useCallback((s: Selected) => {
+    const base = s === null ? '/archief' : 'doc' in s ? `/archief/document/${s.doc}` : `/archief/artikel/${encodeURIComponent(s.article)}`
+    go(base + window.location.search)
+  }, [])
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
 
@@ -816,8 +825,21 @@ export default function Archive({ features, isAdmin }: { features: api.Features;
     api.searchArticles(filter.q).then(setArticles, (err) => setArticleError(errorText(err, 'Artikels zoeken mislukt')))
   }, [filter.q])
 
+  // Een zoekterm van buitenaf (snelzoeken: "Zoek in het archief") overnemen.
+  useEffect(() => {
+    setQuery(urlQ)
+    setFilter((f) => ((f.q ?? '') === urlQ ? f : { ...f, q: urlQ, offset: 0 }))
+  }, [urlQ])
+
   function set(patch: api.ArchiveFilter) {
     setFilter((f) => ({ ...f, ...patch, offset: 0 }))
+    if (patch.q !== undefined) {
+      const params = new URLSearchParams(window.location.search)
+      if (patch.q) params.set('q', patch.q)
+      else params.delete('q')
+      const qs = params.toString()
+      go(window.location.pathname + (qs ? `?${qs}` : ''), true)
+    }
   }
 
   if (!meta) return <section className="card">{error ? <p className="error">{error}</p> : 'Laden…'}</section>
@@ -883,7 +905,7 @@ export default function Archive({ features, isAdmin }: { features: api.Features;
               onClick={() => {
                 setQuery('')
                 setFilter({})
-                setSelected(null)
+                go('/archief', true)
               }}
             >
               Wissen

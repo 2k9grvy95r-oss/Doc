@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useSegment } from '../nav'
 import Machines from './planning/Machines'
 import Orders from './planning/Orders'
 import Paper from './planning/Paper'
@@ -17,7 +17,8 @@ const TABS = [
 type Tab = (typeof TABS)[number]['key']
 
 export default function Planning() {
-  const [tab, setTab] = useState<Tab>('orders')
+  const [segment, setTab] = useSegment(1)
+  const tab: Tab = TABS.find((t) => t.key === segment)?.key ?? 'orders'
   return (
     <div className="stack dash">
       <h2 className="dash-title">Productieplanning Tunis</h2>

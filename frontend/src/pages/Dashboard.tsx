@@ -132,7 +132,7 @@ export default function Dashboard({ features, onOpen }: { features: api.Features
           </button>
         )}
         {tiles?.regelgeving && (
-          <button className="tile" onClick={() => onOpen('regulations')}>
+          <button className="tile" onClick={() => onOpen('regelgeving')}>
             <span className="muted small">Regelgeving in overgang</span>
             <span className="big">{tiles.regelgeving.in_overgang}</span>
             <span className="muted small">{tiles.regelgeving.namen.join(', ') || 'geen'}</span>
