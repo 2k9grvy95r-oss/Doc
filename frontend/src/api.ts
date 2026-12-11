@@ -463,12 +463,14 @@ export function searchArchive(f: ArchiveFilter) {
   Object.entries(f).forEach(([k, v]) => v !== undefined && v !== '' && params.set(k, String(v)))
   return request<{ total: number; items: ArchiveDoc[] }>(`/api/archive/docs?${params}`)
 }
-export function uploadArchive(files: File[], doc_type: string, department: string, links: ArchiveLink[]) {
+export function uploadArchive(files: File[], doc_type: string, department: string, links: ArchiveLink[], linkFromName = '', nameKeys: Record<string, string> = {}) {
   const body = new FormData()
   files.forEach((f) => body.append('files', f))
   body.append('doc_type', doc_type)
   body.append('department', department)
   body.append('links', JSON.stringify(links))
+  body.append('link_from_name', linkFromName)
+  body.append('name_keys', JSON.stringify(nameKeys))
   return request<ArchiveDoc[]>('/api/archive/docs', { method: 'POST', body })
 }
 export const getArchiveDoc = (id: number) => request<ArchiveDetail>(`/api/archive/docs/${id}`)
@@ -1006,9 +1008,12 @@ export type FolderImport = {
   versions: number
   unchanged: number
   skipped: string[]
+  unlinked: { file: string; suggestion: string | null }[]
   errors: string[]
   failed: string
 }
+export const matchNames = (kind: string, names: string[]) =>
+  request<{ checked: boolean; keys: Record<string, string | null>; suggestions: Record<string, string | null> }>('/api/archive/match-names', json('POST', { kind, names }))
 export const folderImportStatus = () => request<FolderImport>('/api/archive/import-folder')
-export const startFolderImport = (data: { folder: string; doc_type: string; department: string; link_kind: string; dry_run: boolean }) =>
+export const startFolderImport = (data: { folder: string; doc_type: string; department: string; link_kind: string; link_from: string; name_keys: Record<string, string>; dry_run: boolean }) =>
   request<FolderImport>('/api/archive/import-folder', json('POST', data))

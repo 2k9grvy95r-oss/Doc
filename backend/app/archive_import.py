@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .archive import BLOCKED_EXT, DEPARTMENTS, DOC_TYPES, LINK_KINDS, ArchiveError, add_version, audit, new_document
+from .archive import BLOCKED_EXT, key_from_name, DEPARTMENTS, DOC_TYPES, LINK_KINDS, ArchiveError, add_version, audit, new_document
 from .config import get_settings
 from .models import ArchiveDoc, ArchiveLink
 
@@ -28,6 +28,7 @@ class ImportResult:
     versions: int = 0
     unchanged: int = 0
     skipped: list[str] = field(default_factory=list)
+    unlinked: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
 
@@ -46,8 +47,13 @@ def _skip_reason(path: Path, max_bytes: int) -> str | None:
 
 
 def import_folder(factory: sessionmaker, folder: str, doc_type: str, department: str = "",
-                  link_kind: str = "", dry_run: bool = False, log=print) -> ImportResult:
-    """link_kind: koppel elk bestand aan de naam van zijn eerste submap (bv. map per klant)."""
+                  link_kind: str = "", dry_run: bool = False, log=print, link_from: str = "map",
+                  known: dict[str, str] | None = None, name_keys: dict[str, str] | None = None) -> ImportResult:
+    """link_kind: koppel elk bestand aan een nummer. link_from "map": de naam van zijn eerste submap
+    (bv. map per klant); "naam": de bestandsnaam zonder extensie (bv. 10234.jpg = artikel 10234).
+    known: gekende nummers (zie key_from_name); een naam die er niet in staat, komt in unlinked, tenzij
+    de gebruiker er na de proef een nummer voor koos in name_keys (bestandsnaam -> nummer)."""
+    name_keys = name_keys or {}
     if doc_type not in DOC_TYPES:
         raise ArchiveError(f"Onbekende soort {doc_type}; kies uit {', '.join(DOC_TYPES)}")
     if department and department not in DEPARTMENTS:
@@ -89,8 +95,14 @@ def import_folder(factory: sessionmaker, folder: str, doc_type: str, department:
                             doc = new_document(db, name, content, IMPORT_USER, doc_type, department, source_path=source)
                             doc.created_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
                             rel = path.relative_to(root).parts
-                            if link_kind and len(rel) > 1:
+                            if link_kind and link_from == "naam":
+                                key = key_from_name(name, known) or name_keys.get(name)
+                                if key:
+                                    doc.links.append(ArchiveLink(kind=link_kind, key=key, label=""))
+                            elif link_kind and len(rel) > 1:
                                 doc.links.append(ArchiveLink(kind=link_kind, key=rel[0][:100], label=""))
+                        if link_kind and link_from == "naam" and not (key_from_name(name, known) or name_keys.get(name)):
+                            result.unlinked.append(source)
                         result.new += 1
                     pending += 1
                     if pending >= 100 and not dry_run:

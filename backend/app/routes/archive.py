@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from datetime import date, datetime
 
@@ -8,10 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..archive import (DEPARTMENTS, DOC_TYPES, LINK_KINDS, ArchiveError, add_version, audit, check_name, new_document,
-                       read)
+from ..archive import (DEPARTMENTS, DOC_TYPES, LINK_KINDS, ArchiveError, add_version, audit, check_name, key_from_name,
+                       new_document, read, suggest_key)
 from ..config import get_settings
 from ..db import get_db, get_session_factory
+from ..erp import ErpSource, get_erp
+from ..erp.base import ErpError
 from ..features import departments_of, effective, require_feature
 from ..models import ArchiveDoc, ArchiveLink, ArchiveVersion, AuditLog, User
 from ..security import require_admin
@@ -135,6 +138,36 @@ def _set_links(d: ArchiveDoc, links: list[LinkIn]) -> None:
             d.links.append(ArchiveLink(kind=kind, key=key, label=link.label))
 
 
+def known_numbers(kind: str, erp: ErpSource) -> dict[str, str] | None:
+    """Gekende artikelnummers (HOOFDLETTERS -> zoals in het ERP) om bestandsnamen aan te toetsen.
+    Voor andere koppelingen, of als het ERP niet bereikbaar is: None (de naam zelf wordt het nummer)."""
+    if kind != "artikel":
+        return None
+    from .dashboard import erp_index
+
+    try:
+        _, index, _ = erp_index(erp)
+    except ErpError:
+        return None
+    return {re.sub(r"\s+", "", num).upper(): num.strip() for num, _ in index if num and num.strip()}
+
+
+class MatchIn(BaseModel):
+    kind: str
+    names: list[str] = Field(max_length=5000)
+
+
+@router.post("/match-names")
+def match_names(data: MatchIn, user: User = Depends(member), erp: ErpSource = Depends(get_erp)):
+    """Welk nummer hoort bij elke bestandsnaam? None = geen gekend artikel (de gebruiker beslist)."""
+    if data.kind not in LINK_KINDS:
+        raise HTTPException(status_code=400, detail="Onbekende koppeling")
+    known = known_numbers(data.kind, erp)
+    keys = {n: key_from_name(n, known) for n in data.names}
+    suggestions = {n: suggest_key(n, known) for n, k in keys.items() if k is None and known is not None}
+    return {"checked": known is not None, "keys": keys, "suggestions": suggestions}
+
+
 async def _read(file: UploadFile) -> tuple[str, bytes]:
     name = (file.filename or "bestand").replace("\\", "/").rsplit("/", 1)[-1]
     limit = get_settings().archive_max_mb * 1024 * 1024
@@ -207,20 +240,35 @@ async def upload(
     doc_type: str = Form(...),
     department: str = Form(""),
     links: str = Form("[]"),
+    link_from_name: str = Form(""),
+    name_keys: str = Form("{}"),
     db: Session = Depends(get_db),
     user: User = Depends(member),
+    erp: ErpSource = Depends(get_erp),
 ):
-    """Elk bestand wordt een document met dezelfde soort, afdeling en koppelingen."""
+    """Elk bestand wordt een document met dezelfde soort, afdeling en koppelingen.
+    link_from_name (bv. artikel): koppel ook aan het nummer in de bestandsnaam zonder extensie."""
     if len(files) > 100:
         raise HTTPException(status_code=400, detail="Maximaal 100 bestanden per keer")
     wanted = _links(links)
+    if link_from_name and link_from_name not in LINK_KINDS:
+        raise HTTPException(status_code=400, detail=f"Onbekende koppeling {link_from_name}")
+    known = known_numbers(link_from_name, erp) if link_from_name else None
+    try:
+        chosen = {str(k): str(v).strip()[:100] for k, v in json.loads(name_keys or "{}").items() if str(v).strip()}
+    except (ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=400, detail="Ongeldige keuze van nummers") from exc
     _check_department(db, user, department)
     read_files = [await _read(f) for f in files]
     docs = []
     try:
         for name, content in read_files:
             d = new_document(db, name, content, user.name, doc_type, department)
-            _set_links(d, wanted)
+            own = list(wanted)
+            key = (key_from_name(name, known) or chosen.get(name)) if link_from_name else None
+            if key:
+                own.append(LinkIn(kind=link_from_name, key=key))
+            _set_links(d, own)
             docs.append(d)
     except ArchiveError as exc:
         db.rollback()
@@ -312,6 +360,8 @@ class FolderImportIn(BaseModel):
     doc_type: str
     department: str = ""
     link_kind: str = ""
+    link_from: str = "map"
+    name_keys: dict[str, str] = {}  # bestandsnaam -> nummer, gekozen door de gebruiker na een proef
     dry_run: bool = True
 
 
@@ -327,6 +377,7 @@ class FolderImportStatus(BaseModel):
     versions: int = 0
     unchanged: int = 0
     skipped: list[str] = []
+    unlinked: list[dict] = []  # {"file": pad, "suggestion": nummer of None}
     errors: list[str] = []
     failed: str = ""
 
@@ -335,7 +386,7 @@ _import_lock = threading.Lock()
 _import_state = FolderImportStatus()
 
 
-def _run_import(factory, data: FolderImportIn) -> None:
+def _run_import(factory, data: FolderImportIn, erp: ErpSource) -> None:
     global _import_state
     from ..archive_import import import_folder
 
@@ -343,10 +394,16 @@ def _run_import(factory, data: FolderImportIn) -> None:
         _import_state.progress = line.strip()
 
     try:
+        known = None
+        if data.link_kind and data.link_from == "naam":
+            log("Artikelnummers uit het ERP lezen…")
+            known = known_numbers(data.link_kind, erp)
         r = import_folder(factory, data.folder, data.doc_type, data.department, data.link_kind,
-                          dry_run=data.dry_run, log=log)
+                          dry_run=data.dry_run, log=log, link_from=data.link_from, known=known,
+                          name_keys=data.name_keys)
         _import_state = _import_state.model_copy(update=dict(
-            new=r.new, versions=r.versions, unchanged=r.unchanged, skipped=r.skipped[:200], errors=r.errors[:200]))
+            new=r.new, versions=r.versions, unchanged=r.unchanged, skipped=r.skipped[:200],
+            unlinked=[{"file": f, "suggestion": suggest_key(f, known) if known else None} for f in r.unlinked[:500]], errors=r.errors[:200]))
     except Exception as exc:  # noqa: BLE001 - de fout moet in het scherm komen, niet in het log verdwijnen
         _import_state.failed = str(exc)
     finally:
@@ -356,7 +413,7 @@ def _run_import(factory, data: FolderImportIn) -> None:
 
 @router.post("/import-folder", response_model=FolderImportStatus, status_code=status.HTTP_202_ACCEPTED)
 def import_folder_start(data: FolderImportIn, user: User = Depends(require_admin),
-                        factory=Depends(get_session_factory)):
+                        factory=Depends(get_session_factory), erp: ErpSource = Depends(get_erp)):
     global _import_state
     if data.doc_type not in DOC_TYPES:
         raise HTTPException(status_code=400, detail="Kies een soort document")
@@ -364,6 +421,8 @@ def import_folder_start(data: FolderImportIn, user: User = Depends(require_admin
         raise HTTPException(status_code=400, detail="Onbekende afdeling")
     if data.link_kind and data.link_kind not in LINK_KINDS:
         raise HTTPException(status_code=400, detail="Onbekende koppeling")
+    if data.link_from not in ("map", "naam"):
+        raise HTTPException(status_code=400, detail="Koppel via de submap of via de bestandsnaam")
     folder = data.folder.strip().strip('"')
     if not os.path.isdir(folder):
         raise HTTPException(status_code=400, detail=f"De server vindt de map {folder} niet, of de dienst DocApp "
@@ -374,7 +433,7 @@ def import_folder_start(data: FolderImportIn, user: User = Depends(require_admin
         data.folder = folder
         _import_state = FolderImportStatus(running=True, folder=folder, dry_run=data.dry_run, started_by=user.name,
                                            started_at=datetime.now(), progress="Bezig met lezen…")
-    threading.Thread(target=_run_import, args=(factory, data), daemon=True).start()
+    threading.Thread(target=_run_import, args=(factory, data, erp), daemon=True).start()
     return _import_state
 
 
