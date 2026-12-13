@@ -25,6 +25,12 @@ def _keep_erp_cache_warm(stop: threading.Event) -> None:
             refresh()
         except Exception:  # het ERP kan even onbereikbaar zijn; later opnieuw
             log.exception("ERP-cache vernieuwen mislukt")
+        warm_sales = getattr(erp, "warm_sales", None)
+        if warm_sales is not None:  # cijfers voor de vertegenwoordigers klaarzetten
+            try:
+                warm_sales()
+            except Exception:
+                log.exception("Verkoopcijfers vooraf ophalen mislukt")
         stop.wait(300)
 
 

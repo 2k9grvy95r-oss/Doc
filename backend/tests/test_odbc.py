@@ -325,3 +325,23 @@ def test_customers_turnover_and_quotes_for_reps(fake_pyodbc):
     assert [i.amount for i in invoices] == [1000.0, -200.0]  # creditnota negatief, zonder klant weg
     quotes = {q.quote_num: q for q in erp.quotes_since(date(2026, 1, 1))}
     assert quotes["2611"].version == 2 and quotes["2611"].is_open and not quotes["2612"].is_open
+
+
+def test_sales_cache_returns_old_value_and_refreshes_in_background(fake_pyodbc):
+    import time as _time
+
+    erp = OdbcErp("DSN=x", company="")
+    calls = []
+
+    def load():
+        calls.append(1)
+        return len(calls)
+
+    assert erp._cached("k", 0.05, load) == 1
+    _time.sleep(0.06)
+    assert erp._cached("k", 0.05, load) == 1  # verouderd: meteen de oude waarde
+    for _ in range(50):
+        if len(calls) == 2:
+            break
+        _time.sleep(0.01)
+    assert erp._cached("k", 10, load) == 2

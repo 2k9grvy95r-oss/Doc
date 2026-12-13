@@ -7,6 +7,7 @@ bezoekverslagen en opvolgacties bewaart het portaal zelf.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
@@ -243,29 +244,32 @@ def customer_card(num: str, db: Session = Depends(get_db), user: User = Depends(
                   erp: ErpSource = Depends(get_erp)):
     base = _customer(user, erp, num)
     today = date.today()
-    try:
-        detail = erp.customer_detail(num)
-        items = erp.customer_items(num, date(today.year - 1, 1, 1))
-        prices = erp.customer_prices(num)
-        orders = erp.customer_orders(num, today - timedelta(days=120))
-        quotes = erp.customer_quotes(num, today - timedelta(days=365))
-    except ErpError as exc:
-        raise _erp_error(exc)
+    # De opzoekingen in Adequat tegelijk, zodat de klantfiche sneller opent.
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        jobs = [pool.submit(erp.customer_detail, num),
+                pool.submit(erp.customer_items, num, date(today.year - 1, 1, 1)),
+                pool.submit(erp.customer_prices, num),
+                pool.submit(erp.customer_orders, num, today - timedelta(days=120)),
+                pool.submit(erp.customer_quotes, num, today - timedelta(days=365))]
+        try:
+            detail, items, prices, orders, quotes = [j.result() for j in jobs]
+        except ErpError as exc:
+            raise _erp_error(exc)
     t = _turnover(erp, {num}).get(num, {"ytd": 0.0, "last_ytd": 0.0, "last_year": 0.0})
     total = sum(x.amount for x in items if x.amount > 0)
     reports = db.scalars(select(VisitReport).where(VisitReport.customer_num == num)
                          .options(selectinload(VisitReport.author), selectinload(VisitReport.photos),
                                   selectinload(VisitReport.actions).selectinload(FollowUp.assignee),
                                   selectinload(VisitReport.actions).selectinload(FollowUp.created_by))
-                         .order_by(VisitReport.visit_date.desc(), VisitReport.id.desc()).limit(10))
+                         .order_by(VisitReport.visit_date.desc(), VisitReport.id.desc()).limit(50))
     return {
         "customer": (detail or base).model_dump(),
         "turnover": {k: round(v, 2) for k, v in t.items()},
         "top_items": [{**x.model_dump(), "share": round(x.amount / total * 100) if total and x.amount > 0 else None}
-                      for x in items[:10]],
+                      for x in items[:300]],
         "prices": [p.model_dump() for p in prices],
-        "orders": [o.model_dump() for o in orders[:15]],
-        "quotes": [q.model_dump() for q in quotes if q.is_open] + [q.model_dump() for q in quotes if not q.is_open][:5],
+        "orders": [o.model_dump() for o in orders[:100]],
+        "quotes": [q.model_dump() for q in quotes if q.is_open] + [q.model_dump() for q in quotes if not q.is_open][:50],
         "visits": [_report_out(r) for r in reports],
         "documents": _documents(db, user, num, [x.item_num for x in items]),
     }

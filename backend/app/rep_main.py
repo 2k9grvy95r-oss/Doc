@@ -9,6 +9,9 @@ Wie hier binnenkomt, moet in Beheer > Gebruikers "Van buitenaf" aangevinkt hebbe
 Starten:  uvicorn app.rep_main:app --host 127.0.0.1 --port 8002 --proxy-headers
 """
 
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -20,7 +23,36 @@ from .routes import auth_ms, reps
 from .security import get_current_user, oauth2_scheme
 from .db import get_db
 
-app = FastAPI(title="ACE vertegenwoordigers", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+log = logging.getLogger("docapp.vertegenwoordigers")
+
+
+def _keep_warm(stop: threading.Event) -> None:
+    """Cijfers voor de vertegenwoordigers elke 5 minuten vooraf ophalen, zodat de gsm-app snel opent."""
+    from .erp import get_erp
+
+    erp = get_erp()
+    while not stop.is_set():
+        for name in ("refresh", "warm_sales"):
+            fn = getattr(erp, name, None)
+            if fn is None:
+                continue
+            try:
+                fn()
+            except Exception:  # het ERP kan even onbereikbaar zijn; later opnieuw
+                log.exception("ERP-cache vernieuwen mislukt")
+        stop.wait(300)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=_keep_warm, args=(stop,), daemon=True, name="erp-verkoop").start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="ACE vertegenwoordigers", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None,
+              lifespan=lifespan)
 app.state.remote_only = True
 
 

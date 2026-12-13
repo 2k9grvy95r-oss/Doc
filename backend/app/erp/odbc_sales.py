@@ -26,7 +26,7 @@ from ..schemas import (ContactPerson, Customer, CustomerDetail, CustomerItemSale
                        SalesOrder, SalesRep)
 
 CACHE_SECONDS = 3600
-INVOICE_CACHE_SECONDS = 600
+INVOICE_CACHE_SECONDS = 300
 
 
 def _s(value) -> str:
@@ -71,24 +71,54 @@ class SalesMixin:
         cache = getattr(self, "_sales_cache_dict", None)
         if cache is None:
             cache = self._sales_cache_dict = {}
-            self._sales_lock = threading.Lock()
+            self._sales_locks: dict = {}
+            self._sales_refreshing: set = set()
+            self._sales_guard = threading.Lock()
         return cache
 
     def _cached(self, key, ttl: float, load):
+        """Gecachet resultaat. Is het verouderd, dan krijg je meteen de vorige waarde en wordt het
+        op de achtergrond vernieuwd: niemand wacht op het ERP behalve bij de allereerste keer."""
         cache = self._sales_cache()
         hit = cache.get(key)
         if hit and time.monotonic() - hit[0] < ttl:
             return hit[1]
-        with self._sales_lock:
-            hit = cache.get(key)
-            if hit and time.monotonic() - hit[0] < ttl:
-                return hit[1]
-            value = load()
-            cache[key] = (time.monotonic(), value)
-            if len(cache) > 200:  # oude periodes en klanten opruimen
-                for k in sorted(cache, key=lambda k: cache[k][0])[:100]:
-                    cache.pop(k, None)
-            return value
+        if hit:
+            with self._sales_guard:
+                start = key not in self._sales_refreshing
+                self._sales_refreshing.add(key)
+            if start:
+                threading.Thread(target=self._reload, args=(key, load), daemon=True, name="erp-verkoop").start()
+            return hit[1]
+        return self._reload(key, load)
+
+    def _reload(self, key, load):
+        cache = self._sales_cache()
+        with self._sales_guard:
+            lock = self._sales_locks.setdefault(key, threading.Lock())
+        try:
+            with lock:
+                hit = cache.get(key)
+                if hit and key not in self._sales_refreshing:  # net door iemand anders geladen
+                    return hit[1]
+                value = load()
+                cache[key] = (time.monotonic(), value)
+                if len(cache) > 300:  # oude periodes en klanten opruimen
+                    for k in sorted(cache, key=lambda k: cache[k][0])[:100]:
+                        cache.pop(k, None)
+                return value
+        finally:
+            with self._sales_guard:
+                self._sales_refreshing.discard(key)
+
+    def warm_sales(self) -> None:
+        """Op de achtergrond (elke 5 minuten): alles wat Vandaag, Klanten en Cijfers nodig hebben."""
+        today = date.today()
+        self.customers()
+        self.sales_reps()
+        self.invoices_between(date(today.year - 1, 1, 1), today)
+        self.quotes_since(today - timedelta(days=180))
+        self._all_prices()
 
     # --- klanten en vertegenwoordigers ---
 
@@ -176,6 +206,10 @@ class SalesMixin:
     def customer_items(self, customer_num: str, since: date) -> list[CustomerItemSales]:
         if not customer_num.isdigit():
             return []
+        return self._cached(("items", customer_num, since), INVOICE_CACHE_SECONDS,
+                            lambda: self._load_customer_items(customer_num, since))
+
+    def _load_customer_items(self, customer_num: str, since: date) -> list[CustomerItemSales]:
         this_year = date(date.today().year, 1, 1)
         with self._cursor() as cur:
             where, params = self._index_filter(cur, "OrdInvD", active_only=True)
