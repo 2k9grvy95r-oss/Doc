@@ -178,6 +178,30 @@ def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     assert not any("SELECT DISTINCT" in q for q, _ in fake_pyodbc.log)
 
 
+
+def test_cache_file_makes_restart_fast(fake_pyodbc, tmp_path):
+    cache = tmp_path / "erp-cache.json"
+    erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq", cache_file=str(cache))
+    erp.refresh()
+    assert cache.exists()
+    fake_pyodbc.log.clear()
+    # Na een herstart: de waarden komen uit het bestand, een scherm hoeft niet op DISTINCT te wachten.
+    restarted = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq", cache_file=str(cache))
+    fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
+    restarted.get_article("A1")
+    assert not any("SELECT DISTINCT" in q for q, _ in fake_pyodbc.log)
+    # Maar de achtergrondvernieuwing haalt ze wel opnieuw op.
+    restarted.refresh()
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == len(OdbcErp._WARM_KEYS)
+
+
+def test_broken_cache_file_is_ignored(fake_pyodbc, tmp_path):
+    cache = tmp_path / "erp-cache.json"
+    cache.write_text("kapot", encoding="utf-8")
+    erp = OdbcErp("DSN=x", company="", cache_file=str(cache))
+    erp.refresh()
+    assert "distinct" in cache.read_text(encoding="utf-8")
+
 def test_suppliers_and_their_items(fake_pyodbc):
     fake_pyodbc.results['FROM PUB."Supplier"'] = [(1001, "Silver Plastics GmbH ", 0), (1001, "dubbel", 0)]
     fake_pyodbc.results['FROM PUB."SuppItem"'] = [

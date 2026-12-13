@@ -32,6 +32,7 @@ def get_erp() -> ErpSource:
             po_lookback_days=settings.erp_po_lookback_days,
             order_closed_statuses=settings.erp_order_closed_statuses,
             quote_closed_statuses=settings.erp_quote_closed_statuses,
+            cache_file=settings.erp_cache_file,
         )
     return DemoErp()
 
