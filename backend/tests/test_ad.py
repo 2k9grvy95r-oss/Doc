@@ -57,3 +57,78 @@ def test_admin_cannot_lock_himself_out(client, admin_headers):
     me = client.get("/api/auth/me", headers=admin_headers).json()
     r = client.patch(f"/api/users/{me['id']}", json={"is_admin": False}, headers=admin_headers)
     assert r.status_code == 400
+
+
+class _FakeEntry:
+    def __init__(self, dn, **attrs):
+        self.entry_dn = dn
+        self._attrs = attrs
+
+    def __contains__(self, name):
+        return name in self._attrs
+
+    def __getitem__(self, name):
+        return type("A", (), {"value": self._attrs[name]})()
+
+    @property
+    def cn(self):
+        return type("A", (), {"value": self._attrs.get("cn")})()
+
+
+def _fake_ldap(monkeypatch, *, bind_error=None, groups=()):
+    """Een nep-domeincontroller: één gebruiker jan, lid van `groups`."""
+    import ldap3
+
+    class Conn:
+        def __init__(self, server, **kw):
+            self.entries = []
+
+        def bind(self):
+            if bind_error:
+                raise bind_error
+
+        def search(self, base, flt, attributes=None):
+            if "sAMAccountName=" in flt:
+                self.entries = [_FakeEntry("CN=Jan,DC=x", sAMAccountName="jan", displayName="Jan", mail="jan@x.be")]
+            elif "member:" in flt:
+                self.entries = [_FakeEntry(f"CN={g},DC=x", cn=g) for g in groups]
+            elif "memberOf:" in flt:
+                self.entries = [1] if any(f"CN={g},DC=x" in flt for g in groups) else []
+            else:  # groep opzoeken op cn
+                cn = flt.split("(cn=")[1].split(")")[0]
+                self.entries = [_FakeEntry(f"CN={cn},DC=x", cn=cn)]
+
+        def unbind(self):
+            pass
+
+    monkeypatch.setattr(ldap3, "Connection", Conn)
+
+
+def _ad_settings(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ad_server", "ldap://dc")
+    monkeypatch.setattr(settings, "ad_domain", "x.local")
+    monkeypatch.setattr(settings, "ad_group", "DocApp-gebruikers")
+    monkeypatch.setattr(settings, "ad_admin_group", "DocApp-beheerders")
+    return settings
+
+
+def test_wrong_password_is_a_refusal_not_an_outage(monkeypatch):
+    from ldap3.core.exceptions import LDAPInvalidCredentialsResult
+
+    _fake_ldap(monkeypatch, bind_error=LDAPInvalidCredentialsResult(result=49, description="invalidCredentials"))
+    assert ad.authenticate(_ad_settings(monkeypatch), "jan", "fout") is None
+
+
+def test_admin_group_alone_is_enough(monkeypatch):
+    _fake_ldap(monkeypatch, groups=["DocApp-beheerders"])
+    user = ad.authenticate(_ad_settings(monkeypatch), "jan", "goed")
+    assert user is not None and user.is_admin
+
+
+def test_user_needs_one_of_the_groups(monkeypatch):
+    _fake_ldap(monkeypatch, groups=["Iets-anders"])
+    assert ad.authenticate(_ad_settings(monkeypatch), "jan", "goed") is None
+    _fake_ldap(monkeypatch, groups=["DocApp-gebruikers"])
+    user = ad.authenticate(_ad_settings(monkeypatch), "jan", "goed")
+    assert user is not None and not user.is_admin

@@ -57,7 +57,7 @@ def base_dn(settings: Settings) -> str:
 def authenticate(settings: Settings, login: str, password: str) -> AdUser | None:
     """None bij een verkeerde naam/wachtwoord of als de gebruiker niet in de groep zit."""
     import ldap3
-    from ldap3.core.exceptions import LDAPBindError, LDAPException
+    from ldap3.core.exceptions import LDAPBindError, LDAPException, LDAPInvalidCredentialsResult
     from ldap3.utils.conv import escape_filter_chars
 
     if not password or not login.strip():
@@ -68,7 +68,8 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
         conn = ldap3.Connection(server, user=bind_name, password=password, authentication=ldap3.SIMPLE,
                                 receive_timeout=10, raise_exceptions=True)
         conn.bind()
-    except LDAPBindError as exc:
+    except (LDAPBindError, LDAPInvalidCredentialsResult) as exc:
+        # Met raise_exceptions=True geeft een verkeerd wachtwoord LDAPInvalidCredentialsResult.
         log.warning("AD-aanmelding geweigerd voor %s: %s", bind_name, exc)
         return None
     except LDAPException as exc:
@@ -100,10 +101,11 @@ def authenticate(settings: Settings, login: str, password: str) -> AdUser | None
             return str(value).strip() if value else ""
 
         username = attr("sAMAccountName") or sam
-        if settings.ad_group and not member_of(settings.ad_group):
+        is_admin = bool(settings.ad_admin_group) and member_of(settings.ad_admin_group)
+        # Beheerders mogen altijd binnen, ook als ze niet apart in de gebruikersgroep zitten.
+        if settings.ad_group and not is_admin and not member_of(settings.ad_group):
             log.warning("AD-gebruiker %s is geen lid van %s", username, settings.ad_group)
             return None
-        is_admin = bool(settings.ad_admin_group) and member_of(settings.ad_admin_group)
         # Alle groepen (ook geneste), voor de functies per AD-groep.
         conn.search(base, f"(&(objectClass=group)(member:{IN_CHAIN}:={escape_filter_chars(user_dn)}))",
                     attributes=["cn"])
