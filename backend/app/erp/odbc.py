@@ -37,15 +37,22 @@ voorraadeenheid (ConvCount / ConvDenom) en gewichten. De DoC gebruikt de eenheid
 VERP, met het aantal stuks (Nico, 8/12/2026; instelling ERP_PACKAGE_UNIT).
 """
 
+import json
+import logging
+import os
 import re
+import threading
 import time
 from contextlib import contextmanager
 from datetime import date, timedelta
+from pathlib import Path
 
 from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError, normalize_vat
 from .odbc_sales import SalesMixin
+
+log = logging.getLogger("docapp.erp")
 
 _MAXDATE = date.max
 
@@ -100,6 +107,7 @@ class OdbcErp(SalesMixin):
         po_lookback_days: int = 730,
         order_closed_statuses: str = "",
         quote_closed_statuses: str = "",
+        cache_file: str = "",
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -119,6 +127,10 @@ class OdbcErp(SalesMixin):
         self._order_closed = {x.strip() for x in order_closed_statuses.split(",") if x.strip()}
         self._quote_closed = {x.strip() for x in quote_closed_statuses.split(",") if x.strip()}
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
+        self._distinct_locks: dict[tuple[str, str, str], threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        self._cache_file = cache_file
+        self._load_cache_file()
         self._vat_cache: tuple[float, dict[str, SupplierSummary]] | None = None
 
     DISTINCT_TTL_SECONDS = 3600
@@ -141,31 +153,80 @@ class OdbcErp(SalesMixin):
         cur.execute(f'SELECT DISTINCT "{column}" FROM {self._table(table)}')
         return sorted({"" if r[0] is None else str(r[0]) for r in cur.fetchall()})
 
+    def _load_cache_file(self) -> None:
+        """Waarden van de vorige keer: na een herstart is de app zo meteen snel.
+
+        Ze krijgen tijdstip 0, dus refresh() vernieuwt ze op de achtergrond; tot dan blijven ze bruikbaar.
+        """
+        if not self._cache_file:
+            return
+        try:
+            data = json.loads(Path(self._cache_file).read_text(encoding="utf-8"))
+            for row in data.get("distinct", []):
+                key = (str(row["db"]), str(row["table"]), str(row["column"]))
+                self._distinct_cache[key] = (0.0, [str(v) for v in row["values"]])
+        except FileNotFoundError:
+            pass
+        except Exception as exc:  # een kapot bestand mag het starten niet tegenhouden
+            log.warning("ERP-cachebestand %s niet leesbaar: %s", self._cache_file, exc)
+
+    def _save_cache_file(self) -> None:
+        if not self._cache_file:
+            return
+        rows = [{"db": k[0], "table": k[1], "column": k[2], "values": v[1]} for k, v in sorted(self._distinct_cache.items())]
+        path = Path(self._cache_file)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps({"distinct": rows}), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            log.warning("ERP-cachebestand %s niet schrijfbaar: %s", self._cache_file, exc)
+            tmp.unlink(missing_ok=True)
+
+    def _lock_for(self, key: tuple[str, str, str]) -> threading.Lock:
+        with self._locks_guard:
+            return self._distinct_locks.setdefault(key, threading.Lock())
+
     def _distinct(self, cur, conn_key: str, table: str, column: str) -> list[str]:
         """Alle waarden van een (index)kolom, gecachet; nodig om de index te kunnen gebruiken.
 
         Een verlopen waarde blijft bruikbaar tot refresh() ze vernieuwt, zodat een gebruiker
-        nooit op het ophalen moet wachten (behalve als de cache nog helemaal leeg is).
+        nooit op het ophalen moet wachten (behalve als de cache nog helemaal leeg is). Vragen
+        meerdere schermen tegelijk dezelfde lege waarde, dan wachten ze op één en dezelfde opzoeking.
         """
         cache_key = (conn_key, table, column)
         hit = self._distinct_cache.get(cache_key)
         if hit:
             return hit[1]
-        values = self._fetch_distinct(cur, table, column)
-        self._distinct_cache[cache_key] = (time.monotonic(), values)
+        with self._lock_for(cache_key):
+            hit = self._distinct_cache.get(cache_key)
+            if hit:
+                return hit[1]
+            values = self._fetch_distinct(cur, table, column)
+            self._distinct_cache[cache_key] = (time.monotonic(), values)
+        self._save_cache_file()
         return values
 
     def refresh(self, force: bool = False) -> None:
         """Haal de RecCode/Company-waarden op of vernieuw ze (voor gebruik op de achtergrond)."""
+        changed = False
         for conn_key, table, column in self._WARM_KEYS:
             if conn_key == "adeq" and not self._adeq_conn_str:
                 continue
-            hit = self._distinct_cache.get((conn_key, table, column))
-            if hit and not force and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
+            key = (conn_key, table, column)
+            hit = self._distinct_cache.get(key)
+            if hit and not force and hit[0] and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
                 continue
-            with self._cursor(self._adeq_conn_str if conn_key == "adeq" else None) as cur:
-                values = self._fetch_distinct(cur, table, column)
-            self._distinct_cache[(conn_key, table, column)] = (time.monotonic(), values)
+            with self._lock_for(key):
+                hit = self._distinct_cache.get(key)
+                if hit and not force and hit[0] and time.monotonic() - hit[0] < self.DISTINCT_TTL_SECONDS:
+                    continue
+                with self._cursor(self._adeq_conn_str if conn_key == "adeq" else None) as cur:
+                    values = self._fetch_distinct(cur, table, column)
+                self._distinct_cache[key] = (time.monotonic(), values)
+                changed = True
+        if changed:
+            self._save_cache_file()
 
     def _in(self, column: str, values: list) -> tuple[str, list]:
         return f'"{column}" IN ({", ".join("?" for _ in values)})', list(values)

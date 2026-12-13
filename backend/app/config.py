@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Leeg bij orders = open als een orderlijn nog niet volledig geleverd is.
     erp_order_closed_statuses: str = ""
     erp_quote_closed_statuses: str = ""
+    # RecCode/Company-waarden van de vorige keer, zodat de app na een herstart meteen snel is.
+    erp_cache_file: str = "erp-cache.json"
 
     # Leveranciersportaal: hoe lang een leverancier aangemeld blijft (minuten).
     supplier_token_minutes: int = 720
