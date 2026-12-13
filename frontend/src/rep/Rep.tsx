@@ -383,12 +383,15 @@ function TodayPage({ me, onLogout }: { me: api.Me; onLogout: () => void }) {
             {t && (
               <div className="rep-tiles">
                 <Tile label="Omzet dit jaar" value={eur.format(t.turnover_ytd)} hint={<Change now={t.turnover_ytd} before={t.turnover_last_ytd} />} />
-                <Tile
-                  label="Open offertes"
-                  value={t.open_quotes}
-                  hint={t.old_quotes ? `${t.old_quotes} ouder dan 30 dagen` : 'geen oude'}
-                  tone={t.old_quotes ? 'warn' : undefined}
-                />
+                {/* Offertes worden weinig in Adequat gemaakt: alleen tonen als er zijn. */}
+                {t.open_quotes > 0 && (
+                  <Tile
+                    label="Open offertes"
+                    value={t.open_quotes}
+                    hint={t.old_quotes ? `${t.old_quotes} ouder dan 30 dagen` : 'geen oude'}
+                    tone={t.old_quotes ? 'warn' : undefined}
+                  />
+                )}
                 <Tile
                   label="Mijn open acties"
                   value={t.open_actions}
@@ -659,33 +662,34 @@ function CustomerPage({ num }: { num: string }) {
                 )}
               </Limited>
             </section>
-            <section className="card">
-              <h2>Offertes</h2>
-              {data.quotes.length === 0 && <p className="muted small">Geen offertes het voorbije jaar.</p>}
-              <Limited items={data.quotes}>
-                {(q) => (
-                  <div className="rep-row" key={q.quote_num}>
-                    <span className="main">
-                      {q.quote_num}
-                      {q.description && ` · ${q.description}`}
-                      <div className="sub">
-                        {[
-                          q.quote_date && `van ${day(q.quote_date)}`,
-                          q.expire_date && `geldig tot ${day(q.expire_date)}`,
-                          q.order_num && `order ${q.order_num}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </div>
-                    </span>
-                    <span className="end">
-                      {q.is_open ? <span className="badge hoog">open</span> : <span className="badge">{q.order_num ? 'besteld' : 'afgesloten'}</span>}
-                      {q.amount != null && <div className="sub">{eur.format(q.amount)}</div>}
-                    </span>
-                  </div>
-                )}
-              </Limited>
-            </section>
+            {data.quotes.length > 0 && (
+              <section className="card">
+                <h2>Offertes</h2>
+                <Limited items={data.quotes}>
+                  {(q) => (
+                    <div className="rep-row" key={q.quote_num}>
+                      <span className="main">
+                        {q.quote_num}
+                        {q.description && ` · ${q.description}`}
+                        <div className="sub">
+                          {[
+                            q.quote_date && `van ${day(q.quote_date)}`,
+                            q.expire_date && `geldig tot ${day(q.expire_date)}`,
+                            q.order_num && `order ${q.order_num}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </span>
+                      <span className="end">
+                        {q.is_open ? <span className="badge hoog">open</span> : <span className="badge">{q.order_num ? 'besteld' : 'afgesloten'}</span>}
+                        {q.amount != null && <div className="sub">{eur.format(q.amount)}</div>}
+                      </span>
+                    </div>
+                  )}
+                </Limited>
+              </section>
+            )}
             <section className="card">
               <h2>Vorige bezoeken</h2>
               {data.visits.length === 0 && <p className="muted small">Nog geen bezoekverslagen.</p>}
