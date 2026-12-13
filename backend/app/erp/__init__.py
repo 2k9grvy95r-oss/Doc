@@ -30,6 +30,8 @@ def get_erp() -> ErpSource:
             mnf_closed_status=settings.erp_mnf_closed_status,
             po_closed_statuses=settings.erp_po_closed_statuses,
             po_lookback_days=settings.erp_po_lookback_days,
+            order_closed_statuses=settings.erp_order_closed_statuses,
+            quote_closed_statuses=settings.erp_quote_closed_statuses,
         )
     return DemoErp()
 

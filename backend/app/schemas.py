@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import date
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,11 +18,17 @@ class UserOut(BaseModel):
     is_active: bool
     auth_source: str = "local"
     username: str = ""
+    sales_rep: str = ""
+    sales_scope: str = "own"
+    remote_access: bool = False
 
 
 class UserUpdate(BaseModel):
     is_admin: bool | None = None
     is_active: bool | None = None
+    sales_rep: str | None = Field(None, max_length=20, pattern=r"^[0-9]*$")
+    sales_scope: Literal["own", "all"] | None = None
+    remote_access: bool | None = None
 
 
 class UserCreate(BaseModel):
@@ -211,3 +218,102 @@ class PoDetail(BaseModel):
     supplier_ref: str = ""  # orderbevestiging van de leverancier
     lines: list[PoLineDetail] = []
     receptions: list[Reception] = []
+
+
+# --- Vertegenwoordigers (verkoop per klant, alleen lezen uit Adequat) ---
+
+
+class Customer(BaseModel):
+    """Een klant (odisy CustMst) met zijn vertegenwoordiger (SalesRep = adresnummer)."""
+
+    customer_num: str
+    name: str
+    sales_rep: str = ""
+    city: str = ""
+    last_order_date: date | None = None
+    blocked: bool = False
+
+
+class SalesRep(BaseModel):
+    rep_num: str
+    name: str
+    customers: int = 0
+
+
+class ContactPerson(BaseModel):
+    name: str
+    function: str = ""
+    phone: str = ""
+    mobile: str = ""
+    email: str = ""
+
+
+class CustomerDetail(Customer):
+    street: str = ""
+    zip_code: str = ""
+    country: str = ""
+    phone: str = ""
+    email: str = ""
+    vat_num: str = ""
+    contacts: list[ContactPerson] = []
+
+
+class InvoiceTotal(BaseModel):
+    """Eén verkoopfactuur of creditnota (odisy OrdInvM); amount is netto, creditnota's negatief."""
+
+    customer_num: str
+    invoice_date: date
+    amount: float
+
+
+class SalesOrder(BaseModel):
+    order_num: str
+    order_date: date | None = None
+    delivery_date: date | None = None
+    status: str = ""
+    is_open: bool = False
+    amount: float | None = None
+    reference: str = ""
+    lines: int = 0
+
+
+class Quote(BaseModel):
+    quote_num: str
+    customer_num: str = ""
+    version: int | None = None
+    quote_date: date | None = None
+    expire_date: date | None = None
+    status: str = ""
+    amount: float | None = None
+    reference: str = ""
+    order_num: str = ""
+    is_open: bool = False
+    description: str = ""
+
+
+class CustomerItemSales(BaseModel):
+    """Wat een klant van een artikel kocht volgens de factuurlijnen (odisy OrdInvD)."""
+
+    item_num: str
+    description: str = ""
+    amount: float = 0.0
+    amount_last_year: float = 0.0
+    quantity: float = 0.0
+    unit: str = ""
+    last_price: float | None = None
+    price_unit: str = ""
+    last_date: date | None = None
+
+
+class CustomerPrice(BaseModel):
+    """Een prijsafspraak voor een klant (odisy CustCond)."""
+
+    item_num: str = ""
+    description: str = ""
+    price: float | None = None
+    percent: float | None = None
+    unit: str = ""
+    currency: str = ""
+    from_qty: float | None = None
+    valid_from: date | None = None
+    valid_till: date | None = None

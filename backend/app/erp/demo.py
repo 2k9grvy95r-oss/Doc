@@ -64,7 +64,10 @@ _SUPPLIER_ITEMS = {
 }
 
 
-class DemoErp:
+from .demo_sales import DemoSalesMixin
+
+
+class DemoErp(DemoSalesMixin):
     """Vaste testgegevens, zodat de app werkt zonder verbinding met het ERP."""
 
     name = "demo"

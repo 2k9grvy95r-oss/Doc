@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # en enkel bestelbonnen van de laatste zoveel dagen.
     erp_po_closed_statuses: str = ""
     erp_po_lookback_days: int = 730
+    # Vertegenwoordigers: fasen (OrdStat / OffStat, komma-gescheiden) van afgewerkte orders en offertes.
+    # Leeg bij orders = open als een orderlijn nog niet volledig geleverd is.
+    erp_order_closed_statuses: str = ""
+    erp_quote_closed_statuses: str = ""
 
     # Leveranciersportaal: hoe lang een leverancier aangemeld blijft (minuten).
     supplier_token_minutes: int = 720
@@ -52,6 +56,14 @@ class Settings(BaseSettings):
     invoice_mail_folder: str = "inbox"
     invoice_mail_days: int = 30  # mails van de laatste zoveel dagen bekijken
     invoice_poll_minutes: int = 10
+
+    # Aanmelden met Microsoft (Office 365, Entra ID), o.a. voor de vertegenwoordigers van buitenaf.
+    # Leeg tenant/client = die van de facturenmailbox (GRAPH_...). Redirect-URI = het https-adres
+    # achter de reverse proxy + /api/auth/microsoft/callback, zoals ingesteld in de app-registratie.
+    ms_login_tenant_id: str = ""
+    ms_login_client_id: str = ""
+    ms_login_client_secret: str = ""
+    ms_login_redirect_uri: str = ""
 
     # AI voor het lezen van regelgevingen en leveranciers-DoC's (Claude API).
     # De sleutel typt de beheerder zelf in .env op de server.

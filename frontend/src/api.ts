@@ -8,6 +8,9 @@ export type User = {
   is_active: boolean
   auth_source: 'local' | 'ad'
   username: string
+  sales_rep: string
+  sales_scope: 'own' | 'all'
+  remote_access: boolean
 }
 export type ArticleSummary = { item_num: string; description: string; description2: string; groups: string[] }
 export type ArticleDetail = ArticleSummary & {
@@ -381,7 +384,30 @@ async function openInTab(path: string) {
 // ---- Gebruikers ----
 export const authConfig = () => request<{ ad: boolean; domain: string }>('/api/auth/config')
 export const listUsers = () => request<User[]>('/api/users')
-export const updateUser = (id: number, data: { is_admin?: boolean; is_active?: boolean }) =>
+export type UserUpdate = { is_admin?: boolean; is_active?: boolean; sales_rep?: string; sales_scope?: 'own' | 'all'; remote_access?: boolean }
+export const salesReps = () => request<{ rep_num: string; name: string; customers: number }[]>('/api/vertegenwoordigers/lijst')
+export type FollowUp = {
+  id: number
+  title: string
+  customer_num: string
+  customer_name: string
+  assignee_id: number
+  assignee: string
+  created_by_id: number
+  created_by: string
+  due_date: string | null
+  status: 'open' | 'bezig' | 'klaar'
+  seen: boolean
+  late: boolean
+  report_id: number | null
+  done_at: string | null
+}
+export const followUps = (which: 'mij' | 'gegeven', done = false) => request<FollowUp[]>(`/api/acties?which=${which}&done=${done}`)
+export const followUpCounter = () => request<{ open: number; new: number }>('/api/acties/teller')
+export const markFollowUpsSeen = () => send('/api/acties/gezien', { method: 'POST' })
+export const setFollowUpStatus = (id: number, status: FollowUp['status']) =>
+  request<FollowUp>(`/api/acties/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+export const updateUser = (id: number, data: UserUpdate) =>
   request<User>(`/api/users/${id}`, json('PATCH', data))
 export const createUser = (email: string, name: string, password: string) =>
   request<User>('/api/users', json('POST', { email, name, password }))

@@ -51,6 +51,11 @@ def login(
         raise wrong
     # Eerste aanmelding: gebruiker aanmaken; daarna naam, e-mail en beheerdersrol bijwerken uit AD.
     user = db.scalar(select(User).where(User.auth_source == "ad", User.username == found.username))
+    if user is None and found.email:
+        # Eerst aangemaakt via "Aanmelden met Microsoft": zelfde persoon, herkend aan het e-mailadres.
+        user = db.scalar(select(User).where(User.auth_source == "ad", User.email == found.email.lower()))
+        if user is not None:
+            user.username = found.username
     if user is None:
         if db.scalar(select(User).where(User.email == found.email)):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,

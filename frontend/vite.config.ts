@@ -9,10 +9,12 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      // Twee pagina's: het interne ACE Portaal en het leveranciersportaal (/leveren).
+      // Drie pagina's: het interne ACE Portaal, het leveranciersportaal (/leveren) en de gsm-app
+      // voor de vertegenwoordigers (/vertegenwoordiger).
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         leveren: resolve(import.meta.dirname, 'leveren.html'),
+        vertegenwoordiger: resolve(import.meta.dirname, 'vertegenwoordiger.html'),
       },
     },
   },
