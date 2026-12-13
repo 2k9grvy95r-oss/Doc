@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .erp import get_erp
-from .routes import archive, articles, auth, dashboard, deliveries, departments, dossiers, features, health, invoices, planning, regulations, search, templates, users
+from .routes import archive, articles, auth, auth_ms, dashboard, deliveries, departments, dossiers, features, health, invoices, planning, regulations, reps, search, templates, users
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("docapp")
@@ -43,6 +43,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="DoC-app", version="0.1.0", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(auth_ms.router)
 app.include_router(users.router)
 app.include_router(articles.router)
 app.include_router(health.router)
@@ -58,6 +59,8 @@ app.include_router(deliveries.planning)
 app.include_router(deliveries.portal)
 app.include_router(invoices.router)
 app.include_router(search.router)
+app.include_router(reps.router)
+app.include_router(reps.actions_router)
 
 # De gebouwde frontend (frontend/dist) wordt naar app/static gekopieerd en hier geserveerd.
 STATIC_DIR = Path(__file__).parent / "static"
@@ -74,4 +77,8 @@ if STATIC_DIR.is_dir():
         # Het leveranciersportaal is een aparte pagina (leveren.html) in dezelfde build.
         if (path == "leveren" or path.startswith("leveren/")) and (STATIC_DIR / "leveren.html").is_file():
             return FileResponse(STATIC_DIR / "leveren.html")
+        # De gsm-app voor de vertegenwoordigers is ook een aparte pagina.
+        if (path == "vertegenwoordiger" or path.startswith("vertegenwoordiger/")) and \
+                (STATIC_DIR / "vertegenwoordiger.html").is_file():
+            return FileResponse(STATIC_DIR / "vertegenwoordiger.html")
         return FileResponse(STATIC_DIR / "index.html")

@@ -170,7 +170,7 @@ def test_distinct_values_are_cached(fake_pyodbc):
 def test_refresh_warms_cache_so_requests_do_not_wait(fake_pyodbc):
     erp = OdbcErp("DSN=x", company="", adeq_connection_string="DSN=adeq")
     erp.refresh()
-    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == 23
+    assert len([q for q, _ in fake_pyodbc.log if "SELECT DISTINCT" in q]) == len(OdbcErp._WARM_KEYS)
     fake_pyodbc.log.clear()
     fake_pyodbc.results['FROM PUB."ItemMst"'] = [("A1", "Bakje", "", "", "", "", "", "ST", None, "", 0, 0)]
     erp.get_article("A1")
@@ -301,3 +301,27 @@ def test_purchase_order_with_receptions(fake_pyodbc):
     assert po.lines[1].received == 8000  # geen ontvangstlijnen: geleverd aantal van de bestellijn
     sql = [q for q, _ in fake_pyodbc.log if 'PUB."PoRcpDtl"' in q and 'DISTINCT' not in q][0]
     assert '"PoNum" IN' in sql and '"RecCode" IN' in sql
+
+
+def test_customers_turnover_and_quotes_for_reps(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."CustMst"'] = [(10452.0, "Bakkerij Peeters ", 12.0, date(2026, 12, 1), 0),
+                                                 (10460, "La Lorraine", 0, None, 1)]
+    fake_pyodbc.results['FROM PUB."Address"'] = [(10452, "Bakkerij Peeters", "Straat", "1", "3290", "Diest", "BE", "", ""),
+                                                 (12, "Jan Janssens", "", "", "", "", "", "", "")]
+    fake_pyodbc.results['FROM PUB."OrdInvM"'] = [(10452, date(2026, 3, 1), 1000.0, "F"),
+                                                 (10452, date(2026, 3, 2), 200.0, "C"), (0, date(2026, 3, 2), 5.0, "F")]
+    fake_pyodbc.results['FROM PUB."OffMst"'] = [(2611, 1, date(2026, 11, 1), None, "10", 980.0, "", 10452),
+                                                (2611, 2, date(2026, 11, 5), None, "10", 990.0, "", 10452),
+                                                (2612, 1, date(2026, 11, 5), None, "10", 50.0, 55001, 10452)]
+    erp = OdbcErp("DSN=x", company="", quote_closed_statuses="90")
+    customers = erp.customers()
+    assert [(c.customer_num, c.name, c.sales_rep, c.city) for c in customers] == [
+        ("10452", "Bakkerij Peeters", "12", "Diest"), ("10460", "La Lorraine", "", "")]
+    assert customers[1].blocked
+    assert [(r.rep_num, r.name, r.customers) for r in erp.sales_reps()] == [("12", "Jan Janssens", 1)]
+    invoices = erp.invoices_between(date(2026, 1, 1), date(2026, 12, 31))
+    assert [i.amount for i in invoices] == [1000.0, -200.0]  # creditnota negatief, zonder klant weg
+    quotes = {q.quote_num: q for q in erp.quotes_since(date(2026, 1, 1))}
+    assert quotes["2611"].version == 2 and quotes["2611"].is_open and not quotes["2612"].is_open

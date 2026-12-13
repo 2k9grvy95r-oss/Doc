@@ -189,6 +189,56 @@ alleen een pdf komt bij **Niet herkend** en wordt door de AI gelezen:
 
 De inboeker kijkt de gelezen gegevens na (twijfels van de AI staan erboven) en klikt **Klopt, naar de goedkeurder**.
 
+## 4g. Vertegenwoordigers (gsm-app) en Mijn acties
+
+Na het bijwerken (stap 5, migratie 0015) staat **Mijn acties** in het menu van iedereen, en voor wie de afdeling
+Vertegenwoordigers heeft (Beheer > Functies) een link **Vertegenwoordigers** naar de gsm-app op `/vertegenwoordiger`.
+
+1. **Beheer > Gebruikers**: kies per vertegenwoordiger zijn nummer in Adequat (CustMst.SalesRep) en
+   "alleen eigen klanten" of "alle vertegenwoordigers" (bv. de verkoopleider). Vink **Van buitenaf** aan voor wie
+   van buiten het bedrijfsnetwerk mag aanmelden. Een collega staat pas in de lijst nadat die één keer aangemeld heeft
+   (op het netwerk, of met Microsoft van buitenaf).
+2. Op het netwerk werkt `http://srvace-rf:8000/vertegenwoordiger` meteen, met het Windows-account.
+3. Na te kijken op het echte ERP (zeg het als iets niet klopt): welke orderfasen (OrdStat) en offertefasen (OffStat)
+   "afgewerkt" zijn. Zet ze in `.env` als `ERP_ORDER_CLOSED_STATUSES=…` en `ERP_QUOTE_CLOSED_STATUSES=…`
+   (komma-gescheiden). Zonder lijst geldt een order als open zolang een lijn niet volledig geleverd is, en een
+   offerte als open zolang ze geen order heeft en niet vervallen is. Creditnota's: InvCredCde begint met C.
+
+### Van buitenaf: aanmelden met Microsoft (Office 365 + MFA)
+
+Buiten het netwerk is er geen Windows-wachtwoord: de vertegenwoordiger meldt zich aan met zijn Office 365-account
+en Microsoft vraagt de MFA. Eén keer instellen:
+
+1. entra.microsoft.com > **App-registraties** > **Nieuwe registratie**, naam "ACE Portaal vertegenwoordigers",
+   enkel accounts in deze organisatie. **Omleidings-URI**: platform **Web**,
+   `https://<publiek adres>/api/auth/microsoft/callback` (bv. `https://vertegenwoordigers.acepackaging.be/...`).
+   Noteer de **Toepassings-id (client)** en de **Map-id (tenant)**. Er zijn geen extra API-machtigingen nodig.
+2. **Certificaten en geheimen** > Nieuw clientgeheim; kopieer de waarde.
+3. In `.env` op de server:
+   ```
+   MS_LOGIN_TENANT_ID=<map-id>
+   MS_LOGIN_CLIENT_ID=<toepassings-id>
+   MS_LOGIN_CLIENT_SECRET=<geheim>
+   MS_LOGIN_REDIRECT_URI=https://<publiek adres>/api/auth/microsoft/callback
+   ```
+4. Draai het vertegenwoordigersdeel als aparte dienst die enkel lokaal luistert. Die kent alleen de gsm-app,
+   aanmelden met Microsoft en de vertegenwoordigers-API, en laat enkel gebruikers met "Van buitenaf" binnen:
+   ```powershell
+   & C:\Tools\nssm\nssm.exe install DocAppVertegenwoordigers "C:\Apps\doc\backend\.venv\Scripts\python.exe" "-m uvicorn app.rep_main:app --host 127.0.0.1 --port 8002 --proxy-headers"
+   & C:\Tools\nssm\nssm.exe set DocAppVertegenwoordigers AppDirectory C:\Apps\doc\backend
+   & C:\Tools\nssm\nssm.exe set DocAppVertegenwoordigers ObjectName DMCORNE\it <wachtwoord>
+   & C:\Tools\nssm\nssm.exe start DocAppVertegenwoordigers
+   ```
+5. De reverse proxy zorgt voor HTTPS (Let's Encrypt) en stuurt het publieke adres door naar `127.0.0.1:8002`,
+   bv. in Caddy:
+   ```
+   vertegenwoordigers.acepackaging.be {
+       reverse_proxy 127.0.0.1:8002
+   }
+   ```
+   De Stormshield stuurt poort 443 door naar de proxy. Zet poort 8000 nooit open.
+6. Na elke update ook `nssm restart DocAppVertegenwoordigers`.
+
 ## 5. Bijwerken naar een nieuwe versie
 
 ```powershell

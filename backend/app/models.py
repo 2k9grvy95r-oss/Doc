@@ -22,6 +22,11 @@ class User(Base):
     auth_source: Mapped[str] = mapped_column(String(10), default="local")  # local of ad
     username: Mapped[str] = mapped_column(String(255), default="", index=True)  # Windows-gebruikersnaam (AD)
     ad_groups: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst, bijgewerkt bij elke AD-aanmelding
+    # Vertegenwoordigers: adresnummer van de vertegenwoordiger in Adequat (CustMst.SalesRep),
+    # welke klanten hij ziet ("own" = enkel de zijne, "all" = alle) en of hij van buitenaf mag aanmelden.
+    sales_rep: Mapped[str] = mapped_column(String(20), default="")
+    sales_scope: Mapped[str] = mapped_column(String(10), default="own")
+    remote_access: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -690,3 +695,62 @@ class UserDashboard(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     layout: Mapped[str] = mapped_column(Text, default="[]")  # JSON-lijst met tegel-id's
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class VisitReport(Base):
+    """Bezoekverslag van een vertegenwoordiger bij een klant (de klant zelf staat in Adequat)."""
+
+    __tablename__ = "visit_reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_num: Mapped[str] = mapped_column(String(20), index=True)
+    customer_name: Mapped[str] = mapped_column(String(255), default="")
+    visit_date: Mapped[date] = mapped_column(Date, index=True)
+    contact: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+    author: Mapped[User] = relationship()
+    photos: Mapped[list["VisitPhoto"]] = relationship(back_populates="report", cascade="all, delete-orphan",
+                                                      order_by="VisitPhoto.id")
+    actions: Mapped[list["FollowUp"]] = relationship(back_populates="report", order_by="FollowUp.id")
+
+
+class VisitPhoto(Base):
+    __tablename__ = "visit_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("visit_reports.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    report: Mapped[VisitReport] = relationship(back_populates="photos")
+
+
+class FollowUp(Base):
+    """Opvolgactie (bv. "staal sturen"), meestal uit een bezoekverslag, voor een collega of jezelf."""
+
+    __tablename__ = "follow_ups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    report_id: Mapped[int | None] = mapped_column(ForeignKey("visit_reports.id", ondelete="SET NULL"), index=True,
+                                                  nullable=True)
+    customer_num: Mapped[str] = mapped_column(String(20), default="", index=True)
+    customer_name: Mapped[str] = mapped_column(String(255), default="")
+    title: Mapped[str] = mapped_column(String(500))
+    assignee_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)  # open, bezig, klaar
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)  # gezien door wie de actie kreeg
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    report: Mapped[VisitReport | None] = relationship(back_populates="actions")
+    assignee: Mapped[User] = relationship(foreign_keys=[assignee_id])
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])

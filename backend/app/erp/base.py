@@ -2,6 +2,8 @@ from typing import Protocol
 
 from datetime import date
 
+from ..schemas import (Customer, CustomerDetail, CustomerItemSales, CustomerPrice, InvoiceTotal, Quote, SalesOrder,
+                       SalesRep)
 from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, PoDetail, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
 
 
@@ -63,6 +65,38 @@ class ErpSource(Protocol):
         ...
 
     def machine_load(self, date_from: date, date_to: date) -> list[MachineLoad]: ...
+
+    # --- Vertegenwoordigers ---
+
+    def customers(self) -> list[Customer]:
+        """Alle klanten met hun vertegenwoordiger (gecachet, want CustMst heeft geen index op SalesRep)."""
+        ...
+
+    def sales_reps(self) -> list[SalesRep]:
+        """De vertegenwoordigers die bij minstens één klant staan, met hun naam uit Address."""
+        ...
+
+    def customer_detail(self, customer_num: str) -> CustomerDetail | None: ...
+
+    def invoices_between(self, date_from: date, date_to: date) -> list[InvoiceTotal]:
+        """Alle verkoopfacturen en creditnota's met een factuurdatum in deze periode."""
+        ...
+
+    def customer_orders(self, customer_num: str, since: date) -> list[SalesOrder]:
+        """Orders van de klant sinds deze datum, plus oudere die nog open staan."""
+        ...
+
+    def customer_quotes(self, customer_num: str, since: date) -> list[Quote]: ...
+
+    def quotes_since(self, since: date) -> list[Quote]:
+        """Offertes van alle klanten sinds deze datum (laatste versie, zonder omschrijving)."""
+        ...
+
+    def customer_items(self, customer_num: str, since: date) -> list[CustomerItemSales]:
+        """Gefactureerde artikels sinds deze datum (omzet dit jaar en vorig jaar, laatste prijs)."""
+        ...
+
+    def customer_prices(self, customer_num: str) -> list[CustomerPrice]: ...
 
     def ping(self) -> None:
         """Gooit ErpError als het ERP niet bereikbaar is."""

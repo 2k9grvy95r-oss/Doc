@@ -45,6 +45,7 @@ from datetime import date, timedelta
 from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError, normalize_vat
+from .odbc_sales import SalesMixin
 
 _MAXDATE = date.max
 
@@ -81,7 +82,7 @@ def _int(value) -> int | None:
         return None
 
 
-class OdbcErp:
+class OdbcErp(SalesMixin):
     name = "odbc"
 
     def __init__(
@@ -97,6 +98,8 @@ class OdbcErp:
         mnf_closed_status: str = "70",
         po_closed_statuses: str = "",
         po_lookback_days: int = 730,
+        order_closed_statuses: str = "",
+        quote_closed_statuses: str = "",
     ) -> None:
         if not connection_string:
             raise ValueError("ERP_ODBC_CONNECTION is niet ingesteld")
@@ -113,6 +116,8 @@ class OdbcErp:
         self._mnf_closed = mnf_closed_status.strip()
         self._po_closed_statuses = {x.strip() for x in po_closed_statuses.split(",") if x.strip()}
         self._po_lookback_days = po_lookback_days
+        self._order_closed = {x.strip() for x in order_closed_statuses.split(",") if x.strip()}
+        self._quote_closed = {x.strip() for x in quote_closed_statuses.split(",") if x.strip()}
         self._distinct_cache: dict[tuple[str, str, str], tuple[float, list[str]]] = {}
         self._vat_cache: tuple[float, dict[str, SupplierSummary]] | None = None
 
@@ -128,6 +133,8 @@ class OdbcErp:
                   ("odisy", "PoRcpDtl", "RecCode"), ("odisy", "PoRcpDtl", "Company"),
                   ("odisy", "MnfOrdM", "RecCode"), ("odisy", "MnfOrdM", "Company"),
                   ("odisy", "MnfCapD", "RecCode"), ("odisy", "MnfCapD", "Company"),
+                  *[("odisy", t, c) for t in ("CustMst", "Address", "ContactP", "OrdMst", "OrdDtl", "OrdInvM",
+                                               "OrdInvD", "OffMst", "OffDtl", "CustCond") for c in ("RecCode", "Company")],
                   ("adeq", "Descrip", "RecCode"), ("adeq", "Descrip", "Company")]
 
     def _fetch_distinct(self, cur, table: str, column: str) -> list[str]:
