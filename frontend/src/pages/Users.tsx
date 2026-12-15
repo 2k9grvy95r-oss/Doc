@@ -47,7 +47,7 @@ export default function Users({ me }: { me: api.User }) {
         <h3>Aanmelden</h3>
         {config?.ad ? (
           <p>
-            Collega's melden zich aan met hun Windows-gebruikersnaam en -wachtwoord ({config.domain}). Bij de eerste aanmelding
+            Collega's melden zich aan met hun Windows-gebruikersnaam of e-mailadres en hun Windows-wachtwoord ({config.domain}). Bij de eerste aanmelding
             komen ze hier vanzelf bij. Uitschakelen kan hiernaast.
           </p>
         ) : (

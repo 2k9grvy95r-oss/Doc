@@ -43,8 +43,11 @@ def login(
     settings = get_settings()
     if not ad.enabled(settings):
         raise wrong
+    # Al eens aangemeld via AD: dan kennen we de Windows-gebruikersnaam bij dit e-mailadres.
+    known = db.scalar(select(User).where(User.auth_source == "ad", User.email == login_name))
+    known_username = known.username if known is not None and known.ad_groups not in ("", "[]") else None
     try:
-        found = ad_authenticate(settings, form.username, form.password)
+        found = ad_authenticate(settings, form.username, form.password, known_username=known_username)
     except ad.AdError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     if found is None:

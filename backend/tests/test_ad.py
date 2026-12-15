@@ -13,10 +13,11 @@ def ad_on(client, monkeypatch):
     monkeypatch.setattr(settings, "ad_domain", "dmcorne.local")
     calls = []
 
-    def fake(settings, login, password):
-        calls.append(login)
+    def fake(settings, login, password, known_username=None):
+        calls.append(login if known_username is None else (login, known_username))
         if password == "goed":
-            return ad.AdUser(username="jan", name="Jan Peeters", email="jan@acepackaging.be", is_admin=False)
+            return ad.AdUser(username="jan", name="Jan Peeters", email="jan@acepackaging.be", is_admin=False,
+                             groups=["DocApp-gebruikers"])
         return None
 
     app.dependency_overrides[get_ad_authenticate] = lambda: fake
@@ -75,21 +76,35 @@ class _FakeEntry:
         return type("A", (), {"value": self._attrs.get("cn")})()
 
 
-def _fake_ldap(monkeypatch, *, bind_error=None, groups=()):
-    """Een nep-domeincontroller: één gebruiker jan, lid van `groups`."""
+def _fake_ldap(monkeypatch, *, bind_error=None, groups=(), accept=None, binds=None):
+    """Een nep-domeincontroller: één gebruiker jan, lid van `groups`.
+
+    accept: als gegeven, lukt de aanmelding enkel met die namen (en wachtwoord "goed").
+    """
     import ldap3
+    from ldap3.core.exceptions import LDAPInvalidCredentialsResult
+
+    jan = dict(sAMAccountName="jan", displayName="Jan", mail="jan.peeters@x.be",
+               userPrincipalName="jan@x.local", proxyAddresses=["SMTP:jan.peeters@x.be", "smtp:jp@x.be"])
 
     class Conn:
-        def __init__(self, server, **kw):
+        def __init__(self, server, user=None, password=None, **kw):
             self.entries = []
+            self.user, self.password = user, password
 
         def bind(self):
+            if binds is not None:
+                binds.append(self.user)
             if bind_error:
                 raise bind_error
+            if accept is not None and (self.user.lower() not in accept or self.password != "goed"):
+                raise LDAPInvalidCredentialsResult(result=49, description="invalidCredentials")
 
         def search(self, base, flt, attributes=None):
-            if "sAMAccountName=" in flt:
-                self.entries = [_FakeEntry("CN=Jan,DC=x", sAMAccountName="jan", displayName="Jan", mail="jan@x.be")]
+            if "objectClass=user" in flt:
+                hit = any(f"={v}" in flt.lower() for v in
+                          ["jan)", "jp)", "jan@x.local)", "jp@x.local)", "jan.peeters@x.be)"])
+                self.entries = [_FakeEntry("CN=Jan,DC=x", **jan)] if hit else []
             elif "member:" in flt:
                 self.entries = [_FakeEntry(f"CN={g},DC=x", cn=g) for g in groups]
             elif "memberOf:" in flt:
@@ -132,3 +147,38 @@ def test_user_needs_one_of_the_groups(monkeypatch):
     _fake_ldap(monkeypatch, groups=["DocApp-gebruikers"])
     user = ad.authenticate(_ad_settings(monkeypatch), "jan", "goed")
     assert user is not None and not user.is_admin
+
+
+def test_login_with_email_finds_windows_account(monkeypatch):
+    """E-mailadres jan.peeters@x.be, Windows-naam jan: zonder opzoekaccount kan dat pas na een eerste
+    aanmelding met de gebruikersnaam (de app kent dan de naam); met opzoekaccount meteen."""
+    settings = _ad_settings(monkeypatch)
+    binds = []
+    _fake_ldap(monkeypatch, groups=["DocApp-gebruikers"], accept={"jan@x.local", "svc@x.local"}, binds=binds)
+    assert ad.authenticate(settings, "jan.peeters@x.be", "goed") is None
+    user = ad.authenticate(settings, "Jan.Peeters@x.be", "goed", known_username="jan")
+    assert user is not None and user.username == "jan" and user.email == "jan.peeters@x.be"
+    monkeypatch.setattr(settings, "ad_bind_user", "svc@x.local")
+    monkeypatch.setattr(settings, "ad_bind_password", "goed")
+    binds.clear()
+    user = ad.authenticate(settings, "jan.peeters@x.be", "goed")
+    assert user is not None and user.username == "jan"
+    assert binds == ["svc@x.local", "jan@x.local"]  # geen mislukte pogingen op het account van Jan
+
+
+def test_login_with_email_as_upn_or_same_name(monkeypatch):
+    settings = _ad_settings(monkeypatch)
+    # Het e-mailadres is ook de UPN in AD.
+    _fake_ldap(monkeypatch, groups=["DocApp-gebruikers"], accept={"jan.peeters@x.be"})
+    assert ad.authenticate(settings, "jan.peeters@x.be", "goed").username == "jan"
+    # De Windows-naam is het deel voor de @ (jp): dan moet het e-mailadres wel bij die gebruiker horen.
+    _fake_ldap(monkeypatch, groups=["DocApp-gebruikers"], accept={"jp@x.local"})
+    assert ad.authenticate(settings, "jp@x.be", "goed").username == "jan"
+    assert ad.authenticate(settings, "jp@x.be", "fout") is None
+
+
+def test_email_login_passes_known_windows_name(client, ad_on):
+    r = client.post("/api/auth/login", data={"username": "jan", "password": "goed"})
+    assert r.status_code == 200
+    r = client.post("/api/auth/login", data={"username": "Jan@AcePackaging.be", "password": "goed"})
+    assert r.status_code == 200 and ad_on == ["jan", ("Jan@AcePackaging.be", "jan")]
