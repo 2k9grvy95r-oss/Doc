@@ -47,7 +47,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
+from ..schemas import (OpenPoLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError, normalize_vat
 from .odbc_sales import SalesMixin
@@ -132,6 +132,8 @@ class OdbcErp(SalesMixin):
         self._cache_file = cache_file
         self._load_cache_file()
         self._vat_cache: tuple[float, dict[str, SupplierSummary]] | None = None
+        self._open_po_cache: tuple[float, list[OpenPoLine]] | None = None
+        self._open_po_lock = threading.Lock()
 
     DISTINCT_TTL_SECONDS = 3600
     # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
@@ -614,6 +616,53 @@ class OdbcErp(SalesMixin):
             dates = [x.delivery_date for x in o.lines if x.delivery_date]
             o.delivery_date = min(dates) if dates else None
         return sorted(orders.values(), key=lambda o: (o.delivery_date or o.po_date or _MAXDATE, o.po_num))
+
+    OPEN_PO_TTL_SECONDS = 120
+
+    def all_open_purchase_lines(self) -> list[OpenPoLine]:
+        """Bestelbonnen van de laatste ERP_PO_LOOKBACK_DAYS dagen die niet afgesloten zijn (PoStat), dan hun lijnen
+        via PoDtli (PoNum); alleen lijnen die niet volledig geleverd zijn (FullDelv, geleverd < besteld).
+        Twee minuten bewaard: het dashboard en de lijst vragen dezelfde gegevens."""
+        with self._open_po_lock:
+            now = time.time()
+            if self._open_po_cache and now - self._open_po_cache[0] < self.OPEN_PO_TTL_SECONDS:
+                return [x.model_copy() for x in self._open_po_cache[1]]
+            lines = self._read_open_purchase_lines()
+            self._open_po_cache = (now, lines)
+            return [x.model_copy() for x in lines]
+
+    def _read_open_purchase_lines(self) -> list[OpenPoLine]:
+        since = date.today() - timedelta(days=self._po_lookback_days)
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "PoMst", active_only=True)
+            cur.execute(
+                f'SELECT "PoNum", "PoDate", "PoStat", "SupplNum", "SupplName", "SupConfNum" FROM {self._table("PoMst")} '
+                f'WHERE {where} AND "PoDate" >= ?',
+                *params, since,
+            )
+            heads = {_s(r[0]): r for r in cur.fetchall() if _s(r[0]) and _s(r[2]) not in self._po_closed_statuses}
+            if not heads:
+                return []
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoNum", "PoLine", "ItemNum", "ItemDesc1", "PoQtyPur", "DelvQtyPur", "PurUnit", '
+                '"ConfDlvDat", "ReqDlvDat", "FullDelv"', "PoNum", [int(n) for n in heads if n.isdigit()],
+                active_only=True)
+        lines: list[OpenPoLine] = []
+        for r in rows:
+            po, qty, done = _s(r[0]), _float(r[4]), _float(r[5])
+            if po not in heads or bool(r[9]) or (qty is not None and (done or 0) >= qty):
+                continue
+            h = heads[po]
+            lines.append(OpenPoLine(
+                po_num=po, line=_int(r[1]), po_date=_date(h[1]), supplier_num=_s(h[3]), supplier_name=_s(h[4]),
+                supplier_ref=_s(h[5]), item_num=_s(r[2]), description=_s(r[3]), ordered=qty, delivered=done,
+                unit=_s(r[6]), confirmed_date=_date(r[7]), requested_date=_date(r[8])))
+        missing = sorted({x.item_num for x in lines if x.item_num and not x.description})
+        if missing:
+            texts = self.describe_items(missing)
+            for x in lines:
+                x.description = x.description or texts.get(x.item_num, "")
+        return lines
 
     def purchase_order(self, po_num: str) -> PoDetail | None:
         """PoMst + alle PoDtl-lijnen van één bestelbon, en de ontvangsten via PoRcpDtl (index PoNum, PoLine).

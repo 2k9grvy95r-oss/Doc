@@ -305,6 +305,32 @@ def test_open_purchase_orders_of_supplier(fake_pyodbc):
     assert erp.open_purchase_orders("abc") == []
 
 
+def test_all_open_purchase_lines(fake_pyodbc):
+    from datetime import date
+
+    fake_pyodbc.results['FROM PUB."PoMst"'] = [
+        # PoNum, PoDate, PoStat, SupplNum, SupplName, SupConfNum
+        (4500231, date(2026, 11, 20), "20", 77, "Pöls ", "OC1"),
+        (4500100, date(2026, 10, 1), "90", 78, "Mondi", ""),
+    ]
+    fake_pyodbc.results['FROM PUB."PoDtl"'] = [
+        # PoNum, PoLine, ItemNum, ItemDesc1, PoQtyPur, DelvQtyPur, PurUnit, ConfDlvDat, ReqDlvDat, FullDelv
+        (4500231, 2, "GR01962", "Papier", 1000.0, 200.0, "KG", date(2026, 12, 18), date(2026, 12, 15), 0),
+        (4500231, 1, "GR01961", "Papier", 500.0, 500.0, "KG", None, date(2026, 12, 15), 0),
+        (4500231, 3, "GR01963", "Papier", 100.0, 10.0, "KG", None, None, 1),
+        (4500100, 1, "GR00262", "Kraft", 100.0, 0.0, "KG", None, None, 0),
+    ]
+    erp = OdbcErp("DSN=x", company="", po_closed_statuses="90")
+    [line] = erp.all_open_purchase_lines()
+    assert (line.po_num, line.line, line.supplier_num, line.supplier_name, line.supplier_ref) == ("4500231", 2, "77", "Pöls", "OC1")
+    assert line.confirmed_date == date(2026, 12, 18) and line.requested_date == date(2026, 12, 15)
+    sql, params = next((s, p) for s, p in fake_pyodbc.log if 'FROM PUB."PoMst"' in s and "SELECT DISTINCT" not in s)
+    assert '"RecCode" IN' in sql and '"PoDate" >= ?' in sql
+    # tweede keer uit het geheugen
+    before = len(fake_pyodbc.log)
+    assert erp.all_open_purchase_lines()[0].po_num == "4500231" and len(fake_pyodbc.log) == before
+
+
 def test_purchase_order_with_receptions(fake_pyodbc):
     from datetime import date
 

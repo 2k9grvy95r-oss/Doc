@@ -1,5 +1,5 @@
 from .base import normalize_vat
-from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, Reception, ReceptionLine, SupplierItem,
+from ..schemas import (OpenPoLine, PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, Reception, ReceptionLine, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -168,6 +168,26 @@ class DemoErp(DemoSalesMixin):
             ],
         }
         return orders.get(supplier_num, [])
+
+    def all_open_purchase_lines(self) -> list[OpenPoLine]:
+        from datetime import date, timedelta
+
+        t = date.today()
+        d = lambda n: t + timedelta(days=n)  # noqa: E731
+        rows = [
+            ("4500231", 1, -20, "1001", "Silver Plastics GmbH", "AB-77120", "DEMO-1001", "PP bakje 500 ml transparant", 120000, 0, "ST", 3, 5),
+            ("4500231", 2, -20, "1001", "Silver Plastics GmbH", "AB-77120", "DEMO-1002", "PET folie 40 micron", 8000, 2000, "M2", 3, 5),
+            ("4500244", 1, -8, "1001", "Silver Plastics GmbH", "", "DEMO-1001", "PP bakje 500 ml transparant", 60000, 0, "ST", 12, None),
+            ("4500250", 1, -3, "1002", "Kartonnage Demo NV", "OC-5521", "DEMO-2001", "Kartonnen doos 40x30x20", 5000, 0, "ST", 7, 7),
+            ("90071", 1, -30, "1003", "Mondi", "MO-1182", "GR00262", "Kraftpapier 70 g/m²", 4000, 0, "KG", -12, -12),
+            ("90080", 1, -12, "1004", "Pöls", "P-2207", "GR01962", "Papier wit 40 g/m²", 10000, 0, "KG", 4, 4),
+            ("90081", 1, -5, "1005", "mosaico", "", "GR01772", "Papier gebleekt 35 g/m²", 52000, 0, "KG", 15, None),
+            ("90084", 1, -2, "1004", "Pöls", "", "GR01963", "Papier wit 50 g/m²", 8000, 0, "KG", None, None),
+        ]
+        return [OpenPoLine(po_num=po, line=ln, po_date=d(pd), supplier_num=sn, supplier_name=name, supplier_ref=ref,
+                           item_num=item, description=desc, ordered=q, delivered=dl, unit=u,
+                           requested_date=None if rq is None else d(rq), confirmed_date=None if cf is None else d(cf))
+                for po, ln, pd, sn, name, ref, item, desc, q, dl, u, rq, cf in rows]
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         from datetime import timedelta

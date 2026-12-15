@@ -154,6 +154,24 @@ class PurchaseLine(BaseModel):
     delivery_date: date | None = None
 
 
+class OpenPoLine(BaseModel):
+    """Open lijn van een bestelbon, voor het dashboard Aankoop (odisy PoMst + PoDtl, alle leveranciers)."""
+
+    po_num: str
+    line: int | None = None
+    po_date: date | None = None
+    supplier_num: str = ""
+    supplier_name: str = ""
+    supplier_ref: str = ""  # orderbevestiging van de leverancier (PoMst.SupConfNum)
+    item_num: str = ""
+    description: str = ""
+    ordered: float | None = None
+    delivered: float | None = None
+    unit: str = ""
+    requested_date: date | None = None  # gevraagde leverdatum (ReqDlvDat)
+    confirmed_date: date | None = None  # door de leverancier bevestigde leverdatum (ConfDlvDat)
+
+
 class PurchaseOrderLine(BaseModel):
     line: int | None = None
     item_num: str = ""
