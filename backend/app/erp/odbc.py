@@ -47,7 +47,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
-from ..schemas import (ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
+from ..schemas import (PurchaseRecord, SaleRecord, OpenPoLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, OrderComponent, PoDetail, PoLineDetail, PurchaseOrder, Reception, ReceptionLine, PurchaseOrderLine,
                        Packaging, ProductionOrder, PurchaseLine, SupplierItem, SupplierSummary)
 from .base import ErpError, normalize_vat
 from .odbc_sales import SalesMixin
@@ -132,6 +132,8 @@ class OdbcErp(SalesMixin):
         self._cache_file = cache_file
         self._load_cache_file()
         self._vat_cache: tuple[float, dict[str, SupplierSummary]] | None = None
+        self._open_po_cache: tuple[float, list[OpenPoLine]] | None = None
+        self._open_po_lock = threading.Lock()
 
     DISTINCT_TTL_SECONDS = 3600
     # (databank, tabel, kolom) die get_article nodig heeft; opgehaald bij het starten.
@@ -614,6 +616,114 @@ class OdbcErp(SalesMixin):
             dates = [x.delivery_date for x in o.lines if x.delivery_date]
             o.delivery_date = min(dates) if dates else None
         return sorted(orders.values(), key=lambda o: (o.delivery_date or o.po_date or _MAXDATE, o.po_num))
+
+    OPEN_PO_TTL_SECONDS = 120
+
+    def all_open_purchase_lines(self) -> list[OpenPoLine]:
+        """Bestelbonnen van de laatste ERP_PO_LOOKBACK_DAYS dagen die niet afgesloten zijn (PoStat), dan hun lijnen
+        via PoDtli (PoNum); alleen lijnen die niet volledig geleverd zijn (FullDelv, geleverd < besteld).
+        Twee minuten bewaard: het dashboard en de lijst vragen dezelfde gegevens."""
+        with self._open_po_lock:
+            now = time.time()
+            if self._open_po_cache and now - self._open_po_cache[0] < self.OPEN_PO_TTL_SECONDS:
+                return [x.model_copy() for x in self._open_po_cache[1]]
+            lines = self._read_open_purchase_lines()
+            self._open_po_cache = (now, lines)
+            return [x.model_copy() for x in lines]
+
+    def _read_open_purchase_lines(self) -> list[OpenPoLine]:
+        since = date.today() - timedelta(days=self._po_lookback_days)
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "PoMst", active_only=True)
+            cur.execute(
+                f'SELECT "PoNum", "PoDate", "PoStat", "SupplNum", "SupplName", "SupConfNum" FROM {self._table("PoMst")} '
+                f'WHERE {where} AND "PoDate" >= ?',
+                *params, since,
+            )
+            heads = {_s(r[0]): r for r in cur.fetchall() if _s(r[0]) and _s(r[2]) not in self._po_closed_statuses}
+            if not heads:
+                return []
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoNum", "PoLine", "ItemNum", "ItemDesc1", "PoQtyPur", "DelvQtyPur", "PurUnit", '
+                '"ConfDlvDat", "ReqDlvDat", "FullDelv"', "PoNum", [int(n) for n in heads if n.isdigit()],
+                active_only=True)
+        lines: list[OpenPoLine] = []
+        for r in rows:
+            po, qty, done = _s(r[0]), _float(r[4]), _float(r[5])
+            if po not in heads or bool(r[9]) or (qty is not None and (done or 0) >= qty):
+                continue
+            h = heads[po]
+            lines.append(OpenPoLine(
+                po_num=po, line=_int(r[1]), po_date=_date(h[1]), supplier_num=_s(h[3]), supplier_name=_s(h[4]),
+                supplier_ref=_s(h[5]), item_num=_s(r[2]), description=_s(r[3]), ordered=qty, delivered=done,
+                unit=_s(r[6]), confirmed_date=_date(r[7]), requested_date=_date(r[8])))
+        missing = sorted({x.item_num for x in lines if x.item_num and not x.description})
+        if missing:
+            texts = self.describe_items(missing)
+            for x in lines:
+                x.description = x.description or texts.get(x.item_num, "")
+        return lines
+
+    def supplier_purchases(self, supplier_num: str, date_from: date, date_to: date) -> list[PurchaseRecord]:
+        """Bestelbonnen van de leverancier via index PoMsti01 (RecCode, Company, SupplNum), dan hun lijnen via PoDtli.
+        Aantal in voorraadeenheid (PoQtyStck) en waarde in euro (PoAmtDLc); geschrapte lijnen (RecCode D) niet."""
+        num = _int(supplier_num)
+        if num is None:
+            return []
+        with self._cursor() as cur:
+            where, params = self._index_filter(cur, "PoMst", active_only=True)
+            cur.execute(
+                f'SELECT "PoNum", "PoDate" FROM {self._table("PoMst")} '
+                f'WHERE {where} AND "SupplNum" = ? AND "PoDate" >= ? AND "PoDate" <= ?',
+                *params, num, date_from, date_to,
+            )
+            heads = {_s(r[0]): _date(r[1]) for r in cur.fetchall() if _s(r[0])}
+            if not heads:
+                return []
+            rows = self._rows_in(
+                cur, "PoDtl", '"PoNum", "ItemNum", "ItemDesc1", "PoQtyStck", "PoAmtDLc", "StockUnit", "SupplNum"',
+                "PoNum", [int(n) for n in heads if n.isdigit()], active_only=True)
+        out = [PurchaseRecord(item_num=_s(r[1]), description=_s(r[2]), po_date=heads.get(_s(r[0])),
+                              quantity=_float(r[3]) or 0.0, amount=_float(r[4]) or 0.0, unit=_s(r[5]))
+               for r in rows if _s(r[1]) and _s(r[0]) in heads and _int(r[6]) in (None, num)]
+        missing = sorted({x.item_num for x in out if not x.description})
+        if missing:
+            texts = self.describe_items(missing)
+            for x in out:
+                x.description = x.description or texts.get(x.item_num, "")
+        return out
+
+    def item_sales(self, item_nums: list[str], date_from: date, date_to: date) -> list[SaleRecord]:
+        """Verkooplijnen via de index op (RecCode, Company, ItemNum, …); creditnota's (InvCredCde C…) negatief."""
+        if not item_nums:
+            return []
+        with self._cursor() as cur:
+            rows = self._rows_in(
+                cur, "OrdInvD", '"ItemNum", "InvDate", "QtyDelvSt", "OrdAmtDLc", "LastPurLc", "InvCredCde"', "ItemNum",
+                item_nums, extra=' AND "InvDate" >= ? AND "InvDate" <= ?', extra_params=(date_from, date_to),
+                active_only=True)
+        out = []
+        for item, day, qty, amount, last, code in rows:
+            if not _s(item) or _date(day) is None:
+                continue
+            sign = -1 if _s(code).upper().startswith("C") else 1
+            out.append(SaleRecord(item_num=_s(item), inv_date=_date(day), quantity=sign * abs(_float(qty) or 0.0),
+                                  amount=sign * abs(_float(amount) or 0.0), last_purchase_price=_float(last)))
+        return out
+
+    def item_types(self, item_nums: list[str]) -> dict[str, str]:
+        nums = sorted(set(item_nums))
+        out: dict[str, str] = {}
+        with self._cursor() as cur:
+            for start in range(0, len(nums), 200):
+                in_sql, in_params = self._in("ItemNum", nums[start:start + 200])
+                cur.execute(
+                    f'SELECT "ItemNum", "ItemStat3" FROM {self._table("ItemMst")} '
+                    f'WHERE "RecCode" = \'\' AND "Company" = ? AND {in_sql}',
+                    self._company, *in_params,
+                )
+                out.update({_s(r[0]): _s(r[1]).upper() for r in cur.fetchall()})
+        return out
 
     def purchase_order(self, po_num: str) -> PoDetail | None:
         """PoMst + alle PoDtl-lijnen van één bestelbon, en de ontvangsten via PoRcpDtl (index PoNum, PoLine).

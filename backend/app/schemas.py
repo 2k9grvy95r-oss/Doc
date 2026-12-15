@@ -154,6 +154,45 @@ class PurchaseLine(BaseModel):
     delivery_date: date | None = None
 
 
+class OpenPoLine(BaseModel):
+    """Open lijn van een bestelbon, voor het dashboard Aankoop (odisy PoMst + PoDtl, alle leveranciers)."""
+
+    po_num: str
+    line: int | None = None
+    po_date: date | None = None
+    supplier_num: str = ""
+    supplier_name: str = ""
+    supplier_ref: str = ""  # orderbevestiging van de leverancier (PoMst.SupConfNum)
+    item_num: str = ""
+    description: str = ""
+    ordered: float | None = None
+    delivered: float | None = None
+    unit: str = ""
+    requested_date: date | None = None  # gevraagde leverdatum (ReqDlvDat)
+    confirmed_date: date | None = None  # door de leverancier bevestigde leverdatum (ConfDlvDat)
+
+
+class PurchaseRecord(BaseModel):
+    """Een bestellijn bij één leverancier (odisy PoDtl), voor het rapport leveranciers per artikel."""
+
+    item_num: str
+    description: str = ""
+    po_date: date | None = None
+    quantity: float = 0.0  # in voorraadeenheid (PoQtyStck)
+    amount: float = 0.0  # waarde van de lijn in euro (PoAmtDLc)
+    unit: str = ""
+
+
+class SaleRecord(BaseModel):
+    """Een gefactureerde verkooplijn (odisy OrdInvD); creditnota's negatief."""
+
+    item_num: str
+    inv_date: date | None = None
+    quantity: float = 0.0  # in voorraadeenheid (QtyDelvSt)
+    amount: float = 0.0  # omzet in euro (OrdAmtDLc)
+    last_purchase_price: float | None = None  # per voorraadeenheid (LastPurLc)
+
+
 class PurchaseOrderLine(BaseModel):
     line: int | None = None
     item_num: str = ""

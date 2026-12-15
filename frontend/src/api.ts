@@ -545,6 +545,63 @@ export type ProductionDashboard = {
 export const getProductionPlanning = (days = 14) =>
   request<ProductionDashboard>(`/api/departments/productieplanning?days=${days}`)
 
+// ---------- Aankoop ----------
+
+export type OpenPoLine = {
+  po_num: string
+  line: number | null
+  po_date: string | null
+  supplier_num: string
+  supplier_name: string
+  supplier_ref: string
+  item_num: string
+  description: string
+  ordered: number | null
+  delivered: number | null
+  unit: string
+  requested_date: string | null
+  confirmed_date: string | null
+  expected: string | null
+  open_qty: number | null
+  late: boolean
+  slots: { day: string; start: string; status: string }[]
+}
+export type PurchasingDashboard = {
+  today: string
+  week_end: string
+  tiles: { orders: number; lines: number; suppliers: number; late: number; this_week: number; next_week: number; unconfirmed: number; no_date: number }
+  lines: OpenPoLine[]
+}
+export const getPurchasing = () => request<PurchasingDashboard>('/api/departments/aankoop')
+
+export type ReportItem = {
+  item_num: string
+  description: string
+  unit: string
+  type: string
+  stop: boolean
+  qty_a: number
+  qty_b: number
+  change: number | null
+  price_a: number | null
+  price_b: number | null
+  sold_a: number
+  sold_b: number
+  revenue_a: number
+  revenue_b: number
+  margin_a: number | null
+  margin_b: number | null
+  margin_diff: number | null
+}
+export type SupplierReport = {
+  supplier: string
+  types: string[]
+  items: ReportItem[]
+  totals: { qty_a: number; qty_b: number; margin_a: number | null; margin_b: number | null }
+}
+export const getSupplierReport = (p: { supplier: string; a_from: string; a_to: string; b_from: string; b_to: string }) =>
+  request<SupplierReport>(`/api/departments/aankoop/rapport?${new URLSearchParams(p)}`)
+
 // ---------- Planning Tunis ----------
 
 export type PlanEntry = {

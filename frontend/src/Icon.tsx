@@ -27,6 +27,8 @@ const PATHS = {
   microfoon: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3',
   camera: 'M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM8 13a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
   document: 'M6 3h8l5 5v13H6zM14 3v5h5',
+  aankoop: 'M3 4h2l2.4 11h11l2-8H6.3M9 20a1 1 0 1 0 2 0a1 1 0 1 0-2 0M17 20a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
+  rapport: 'M4 3h16v18H4zM8 16v-3M12 16V8M16 16v-6',
 } as const
 
 export type IconName = keyof typeof PATHS

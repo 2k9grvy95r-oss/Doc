@@ -1,5 +1,5 @@
 from .base import normalize_vat
-from ..schemas import (PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, Reception, ReceptionLine, SupplierItem,
+from ..schemas import (PurchaseRecord, SaleRecord, OpenPoLine, PurchaseOrder, PurchaseOrderLine, ArticleDetail, ArticleSpec, ArticleSummary, MachineLoad, OpenProductionOrder, PurchaseLine, OrderComponent, Packaging, PoDetail, PoLineDetail, ProductionOrder, Reception, ReceptionLine, SupplierItem,
                        SupplierSummary)
 
 _ARTICLES = [
@@ -168,6 +168,72 @@ class DemoErp(DemoSalesMixin):
             ],
         }
         return orders.get(supplier_num, [])
+
+    def all_open_purchase_lines(self) -> list[OpenPoLine]:
+        from datetime import date, timedelta
+
+        t = date.today()
+        d = lambda n: t + timedelta(days=n)  # noqa: E731
+        rows = [
+            ("4500231", 1, -20, "1001", "Silver Plastics GmbH", "AB-77120", "DEMO-1001", "PP bakje 500 ml transparant", 120000, 0, "ST", 3, 5),
+            ("4500231", 2, -20, "1001", "Silver Plastics GmbH", "AB-77120", "DEMO-1002", "PET folie 40 micron", 8000, 2000, "M2", 3, 5),
+            ("4500244", 1, -8, "1001", "Silver Plastics GmbH", "", "DEMO-1001", "PP bakje 500 ml transparant", 60000, 0, "ST", 12, None),
+            ("4500250", 1, -3, "1002", "Karton NV", "OC-5521", "DEMO-2001", "Kartonnen doos 40x30x20", 5000, 0, "ST", 7, 7),
+            ("90071", 1, -30, "1003", "Mondi", "MO-1182", "GR00262", "Kraftpapier 70 g/m²", 4000, 0, "KG", -12, -12),
+            ("90080", 1, -12, "1004", "Pöls", "P-2207", "GR01962", "Papier wit 40 g/m²", 10000, 0, "KG", 4, 4),
+            ("90081", 1, -5, "1005", "mosaico", "", "GR01772", "Papier gebleekt 35 g/m²", 52000, 0, "KG", 15, None),
+            ("90084", 1, -2, "1004", "Pöls", "", "GR01963", "Papier wit 50 g/m²", 8000, 0, "KG", None, None),
+        ]
+        return [OpenPoLine(po_num=po, line=ln, po_date=d(pd), supplier_num=sn, supplier_name=name, supplier_ref=ref,
+                           item_num=item, description=desc, ordered=q, delivered=dl, unit=u,
+                           requested_date=None if rq is None else d(rq), confirmed_date=None if cf is None else d(cf))
+                for po, ln, pd, sn, name, ref, item, desc, q, dl, u, rq, cf in rows]
+
+    # Rapport leveranciers per artikel: elk jaar dezelfde aankopen en verkopen, per kwartaal gespreid.
+    _DEMO_BUYS = {
+        "1001": [("DEMO-1001", "PP bakje 500 ml transparant", "ST", 60000, 0.061, 0.075),
+                 ("DEMO-1002", "PET folie 40 micron", "M2", 16000, 0.41, 0.52),
+                 ("DEMO-1003", "PP deksel 500 ml", "ST", 20000, 0.032, 0.041)],
+        "1002": [("DEMO-2001", "Kartonnen doos 40x30x20", "ST", 5000, 0.52, 0.69)],
+    }
+    _DEMO_TYPES = {"DEMO-1001": "P-ST", "DEMO-1002": "B-KL", "DEMO-1003": "STOP", "DEMO-2001": "B-ST"}
+
+    @staticmethod
+    def _quarters(date_from, date_to):
+        from datetime import date
+
+        for year in range(date_from.year, date_to.year + 1):
+            for month in (2, 5, 8, 11):
+                d = date(year, month, 15)
+                if date_from <= d <= date_to:
+                    yield d
+
+    def supplier_purchases(self, supplier_num, date_from, date_to) -> list[PurchaseRecord]:
+        out = []
+        for d in self._quarters(date_from, date_to):
+            grow = 1 + (d.year - 2025) * 0.2
+            for item, desc, unit, qty, price, _ in self._DEMO_BUYS.get(supplier_num, []):
+                q = round(qty / 4 * (grow if item != "DEMO-1003" else 1 / grow))
+                out.append(PurchaseRecord(item_num=item, description=desc, po_date=d, quantity=q,
+                                          amount=round(q * price * (1 + (d.year - 2025) * 0.04), 2), unit=unit))
+        return out
+
+    def item_sales(self, item_nums, date_from, date_to) -> list[SaleRecord]:
+        from datetime import timedelta
+
+        prices = {i: (p, s) for rows in self._DEMO_BUYS.values() for i, _, _, _, p, s in rows}
+        qtys = {i: q for rows in self._DEMO_BUYS.values() for i, _, _, q, _, _ in rows}
+        out = []
+        for d in self._quarters(date_from, date_to):
+            for item in item_nums:
+                if item in prices and d + timedelta(days=20) <= date_to:
+                    q = qtys[item] / 4 * 0.95
+                    out.append(SaleRecord(item_num=item, inv_date=d + timedelta(days=20), quantity=q,
+                                          amount=round(q * prices[item][1], 2), last_purchase_price=prices[item][0]))
+        return out
+
+    def item_types(self, item_nums) -> dict[str, str]:
+        return {i: self._DEMO_TYPES.get(i, "") for i in item_nums}
 
     def machine_load(self, date_from, date_to) -> list[MachineLoad]:
         from datetime import timedelta

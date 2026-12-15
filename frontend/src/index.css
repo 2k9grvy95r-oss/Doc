@@ -432,6 +432,7 @@ a.widget-title:hover { color: var(--acc); text-decoration: underline; }
 .w-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .w-pick input { position: absolute; opacity: 0; pointer-events: none; }
 .err-text { color: var(--err); }
+.ok-text { color: var(--ok); }
 @media (max-width: 1100px) { .wgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .wgrid { grid-template-columns: 1fr; } .widget.w-blok { grid-column: auto; } }
 .w-pick .chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; position: relative; white-space: nowrap; }

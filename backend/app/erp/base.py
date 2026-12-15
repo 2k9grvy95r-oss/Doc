@@ -4,7 +4,7 @@ from datetime import date
 
 from ..schemas import (Customer, CustomerDetail, CustomerItemSales, CustomerPrice, InvoiceTotal, Quote, SalesOrder,
                        SalesRep)
-from ..schemas import OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, PoDetail, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
+from ..schemas import PurchaseRecord, SaleRecord, OpenPoLine, OpenProductionOrder, PurchaseLine, ArticleDetail, ArticleSummary, MachineLoad, PoDetail, ProductionOrder, PurchaseOrder, SupplierItem, SupplierSummary
 
 
 def normalize_vat(vat: str) -> str:
@@ -54,6 +54,22 @@ class ErpSource(Protocol):
 
     def open_purchase_orders(self, supplier_num: str) -> list[PurchaseOrder]:
         """Bestelbonnen aan deze leverancier met lijnen die nog niet volledig geleverd zijn."""
+        ...
+
+    def all_open_purchase_lines(self) -> list[OpenPoLine]:
+        """Alle bestellijnen, bij alle leveranciers, die nog niet volledig geleverd zijn."""
+        ...
+
+    def supplier_purchases(self, supplier_num: str, date_from: date, date_to: date) -> list[PurchaseRecord]:
+        """Alle bestellijnen bij deze leverancier met een besteldatum in de periode."""
+        ...
+
+    def item_sales(self, item_nums: list[str], date_from: date, date_to: date) -> list[SaleRecord]:
+        """Gefactureerde verkopen van deze artikels met een factuurdatum in de periode."""
+        ...
+
+    def item_types(self, item_nums: list[str]) -> dict[str, str]:
+        """Type voorraad artikel (ItemMst.ItemStat3: P-ST, B-ST, B-KL, STOP …) per artikel."""
         ...
 
     def purchase_order(self, po_num: str) -> PoDetail | None:
