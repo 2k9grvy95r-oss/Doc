@@ -10,6 +10,8 @@ import Dashboard, { DeptDashboard } from './pages/Dashboard'
 import Deliveries from './pages/Deliveries'
 import Invoices from './pages/Invoices'
 import Actions from './pages/Actions'
+import PurchaseOrders from './pages/PurchaseOrders'
+import SupplierReport from './pages/SupplierReport'
 import Icon, { type IconName } from './Icon'
 import { go, usePath } from './nav'
 import QuickSearch from './QuickSearch'
@@ -58,7 +60,7 @@ function Login({ onLogin }: { onLogin: (u: api.User) => void }) {
   )
 }
 
-export type Page = 'dashboard' | 'acties' | 'vertegenwoordiger' | 'facturen' | 'planning' | 'leveringen' | 'archief' | 'dossiers' | 'regelgeving' | 'sjablonen' | 'beheer'
+export type Page = 'dashboard' | 'acties' | 'vertegenwoordiger' | 'aankooporders' | 'leveranciers-per-artikel' | 'facturen' | 'planning' | 'leveringen' | 'archief' | 'dossiers' | 'regelgeving' | 'sjablonen' | 'beheer'
 // external: een aparte pagina (eigen app), die met een gewone link opent.
 type PageDef = { key: Page; label: string; icon: IconName; group: string; feature?: api.FeatureKey[]; all?: boolean; external?: boolean }
 
@@ -68,6 +70,8 @@ const PAGES: PageDef[] = [
   { key: 'acties', icon: 'acties', label: 'Mijn acties', group: 'Algemeen', all: true },
   { key: 'archief', icon: 'archief', label: 'Archief', group: 'Algemeen', feature: ['archief'] },
   { key: 'vertegenwoordiger', icon: 'klanten', label: 'Vertegenwoordigers', group: 'Verkoop', feature: ['afd_vertegenwoordigers'], external: true },
+  { key: 'aankooporders', icon: 'aankoop', label: 'Aankooporders', group: 'Aankoop', feature: ['afd_aankoop'] },
+  { key: 'leveranciers-per-artikel', icon: 'rapport', label: 'Leveranciers per artikel', group: 'Aankoop', feature: ['afd_aankoop'] },
   { key: 'facturen', icon: 'facturen', label: 'Facturen', group: 'Boekhouding', feature: ['facturen', 'afd_boekhouding'] },
   { key: 'planning', icon: 'planning', label: 'Productieplanning', group: 'Productie', feature: ['afd_productieplanning'] },
   { key: 'leveringen', icon: 'leveringen', label: 'Leveringen', group: 'Magazijn', feature: ['afd_magazijn'] },
@@ -79,7 +83,7 @@ const PAGES: PageDef[] = [
 
 // Oude adressen van voor de vernieuwing blijven werken.
 // Een klik op het kopje van een afdeling opent haar dashboard.
-const GROUP_DEPT: Record<string, DeptKey> = { Boekhouding: 'boekhouding', Productie: 'productie', Magazijn: 'magazijn', Kwaliteit: 'kwaliteit' }
+const GROUP_DEPT: Record<string, DeptKey> = { Aankoop: 'aankoop', Boekhouding: 'boekhouding', Productie: 'productie', Magazijn: 'magazijn', Kwaliteit: 'kwaliteit' }
 
 const ALIASES: Record<string, Page> = { archive: 'archief', regulations: 'regelgeving', templates: 'sjablonen', admin: 'beheer' }
 
@@ -278,6 +282,8 @@ export default function App() {
           {page === 'dashboard' && ctx && <Dashboard {...ctx} />}
           {page === 'acties' && <Actions me={user} onSeen={clearNewActions} />}
           {dept && ctx && <DeptDashboard key={dept} dept={dept} {...ctx} />}
+          {page === 'aankooporders' && <PurchaseOrders />}
+          {page === 'leveranciers-per-artikel' && <SupplierReport />}
           {page === 'facturen' && features && <Invoices me={user} features={features} />}
           {page === 'planning' && <Planning />}
           {page === 'leveringen' && <Deliveries />}

@@ -12,9 +12,11 @@ import * as api from './api'
 import Icon from './Icon'
 import { go } from './nav'
 import { errorText, formatDate } from './pages/util'
+import { addDays, fmtDay, fmtQty, slotText } from './pages/purchasing'
 
-export type DeptKey = 'boekhouding' | 'productie' | 'magazijn' | 'kwaliteit'
+export type DeptKey = 'aankoop' | 'boekhouding' | 'productie' | 'magazijn' | 'kwaliteit'
 export const DEPARTMENTS: { key: DeptKey; label: string }[] = [
+  { key: 'aankoop', label: 'Aankoop' },
   { key: 'boekhouding', label: 'Boekhouding' },
   { key: 'productie', label: 'Productie' },
   { key: 'magazijn', label: 'Magazijn' },
@@ -98,6 +100,84 @@ function MyInvoiceList() {
                 {x.status === 'op_wacht' ? 'Op wacht' : x.differences ? `${x.differences} verschil` : 'Klopt'}
               </span>
             </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// ---------- Aankoop ----------
+
+const usePurchasing = () => useData('aankoop', api.getPurchasing)
+
+function ExpectedDeliveries() {
+  const { data, error } = usePurchasing()
+  if (!data) return <Loading error={error} />
+  const until = addDays(data.today, 14)
+  const rows = data.lines.filter((x) => x.expected && x.expected <= until)
+  if (!rows.length) return <p className="muted small">Niets verwacht de komende 14 dagen.</p>
+  return (
+    <table className="w-list">
+      <tbody>
+        {rows.slice(0, 10).map((x) => (
+          <tr key={`${x.po_num}-${x.line}`} onClick={() => go(`/aankooporders?leverancier=${encodeURIComponent(x.supplier_num || x.supplier_name)}`)}>
+            <td className={'nowrap' + (x.late ? ' err-text' : '')}>{fmtDay(x.expected)}</td>
+            <td>
+              <strong>{x.po_num}</strong> · {x.supplier_name}
+              <div className="muted small">
+                {x.item_num} {x.description}
+              </div>
+            </td>
+            <td className="num nowrap">
+              {fmtQty(x.open_qty)} <span className="muted small">{x.unit}</span>
+            </td>
+            <td>
+              {x.late ? (
+                <span className="badge niet_voldaan">Te laat</span>
+              ) : x.slots.length ? (
+                <span className="badge voldaan">Slot {slotText(x)}</span>
+              ) : x.confirmed_date ? (
+                <span className="badge vraag">Bevestigd</span>
+              ) : (
+                <span className="badge voorwaardelijk">Niet bevestigd</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function OpenPerSupplier() {
+  const { data, error } = usePurchasing()
+  if (!data) return <Loading error={error} />
+  const per = new Map<string, { key: string; name: string; orders: Set<string>; late: Set<string> }>()
+  for (const x of data.lines) {
+    const key = x.supplier_num || x.supplier_name
+    const e = per.get(key) ?? { key, name: x.supplier_name || x.supplier_num, orders: new Set(), late: new Set() }
+    e.orders.add(x.po_num)
+    if (x.late) e.late.add(x.po_num)
+    per.set(key, e)
+  }
+  const rows = [...per.values()].sort((a, b) => b.late.size - a.late.size || b.orders.size - a.orders.size)
+  if (!rows.length) return <p className="muted small">Geen open bestelbonnen.</p>
+  return (
+    <table className="w-list">
+      <thead>
+        <tr>
+          <th>Leverancier</th>
+          <th className="num">Open bestelbonnen</th>
+          <th className="num">Te laat</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.slice(0, 10).map((r) => (
+          <tr key={r.key} onClick={() => go(`/aankooporders?leverancier=${encodeURIComponent(r.key)}`)}>
+            <td>{r.name}</td>
+            <td className="num">{r.orders.size}</td>
+            <td className={'num' + (r.late.size ? ' err-text' : '')}>{r.late.size}</td>
           </tr>
         ))}
       </tbody>
@@ -320,6 +400,30 @@ export const WIDGETS: WidgetDef[] = [
       )
     },
   },
+
+  // Aankoop
+  ...(
+    [
+      ['aank_open', 'Open bestelbonnen', 'orders', undefined, '', 'all'],
+      ['aank_laat', 'Te laat', 'late', 'red', 'verwachte datum voorbij', 'late'],
+      ['aank_week', 'Deze week verwacht', 'this_week', undefined, 'tot zondag', 'week'],
+      ['aank_volgende', 'Volgende week', 'next_week', undefined, 'verwacht', 'next'],
+      ['aank_onbevestigd', 'Niet bevestigd', 'unconfirmed', 'amber', 'geen bevestigde leverdatum', 'unconfirmed'],
+    ] as const
+  ).map(
+    ([id, title, key, tone, note, filter]): WidgetDef => ({
+      id, dept: 'aankoop', title, size: 'tegel', open: `/aankooporders?filter=${filter}`,
+      allowed: (c) => !!c.features.afd_aankoop,
+      Body: () => {
+        const { data, error } = usePurchasing()
+        if (!data) return <Loading error={error} />
+        const t = data.tiles
+        return <Figure value={t[key]} tone={t[key] ? tone : undefined} note={key === 'orders' ? `${nr(t.lines)} lijnen bij ${nr(t.suppliers)} leveranciers` : note} />
+      },
+    }),
+  ),
+  { id: 'aank_verwacht', dept: 'aankoop', title: 'Verwachte leveringen · komende 14 dagen', size: 'blok', open: '/aankooporders', allowed: (c) => !!c.features.afd_aankoop, Body: ExpectedDeliveries },
+  { id: 'aank_leveranciers', dept: 'aankoop', title: 'Open per leverancier', size: 'blok', open: '/aankooporders', allowed: (c) => !!c.features.afd_aankoop, Body: OpenPerSupplier },
 
   // Productie
   ...(

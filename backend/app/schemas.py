@@ -172,6 +172,27 @@ class OpenPoLine(BaseModel):
     confirmed_date: date | None = None  # door de leverancier bevestigde leverdatum (ConfDlvDat)
 
 
+class PurchaseRecord(BaseModel):
+    """Een bestellijn bij één leverancier (odisy PoDtl), voor het rapport leveranciers per artikel."""
+
+    item_num: str
+    description: str = ""
+    po_date: date | None = None
+    quantity: float = 0.0  # in voorraadeenheid (PoQtyStck)
+    amount: float = 0.0  # waarde van de lijn in euro (PoAmtDLc)
+    unit: str = ""
+
+
+class SaleRecord(BaseModel):
+    """Een gefactureerde verkooplijn (odisy OrdInvD); creditnota's negatief."""
+
+    item_num: str
+    inv_date: date | None = None
+    quantity: float = 0.0  # in voorraadeenheid (QtyDelvSt)
+    amount: float = 0.0  # omzet in euro (OrdAmtDLc)
+    last_purchase_price: float | None = None  # per voorraadeenheid (LastPurLc)
+
+
 class PurchaseOrderLine(BaseModel):
     line: int | None = None
     item_num: str = ""
