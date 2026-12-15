@@ -74,9 +74,13 @@ Zonder sleutel werkt de rest van de app gewoon; opladen kan, maar de analyse mel
    - `AD_SERVER=ldaps://<naam van een domeincontroller>` (of `ldap://<domein>` als LDAPS niet ingesteld is;
      dan gaat het wachtwoord onversleuteld over het interne netwerk)
    - `AD_GROUP=DocApp-gebruikers` en `AD_ADMIN_GROUP=DocApp-beheerders`
+   - optioneel `AD_BIND_USER=svc-portaal@<domein>` en `AD_BIND_PASSWORD=`: een gewoon AD-account
+     (geen beheerdersrechten nodig, wachtwoord verloopt best niet) waarmee de app bij een e-mailadres de
+     Windows-gebruikersnaam opzoekt. Dan kan iedereen zich meteen met zijn e-mailadres aanmelden.
 3. `nssm restart DocApp`
 
-Collega's melden zich daarna aan met hun Windows-gebruikersnaam en -wachtwoord en komen bij hun eerste
+Collega's melden zich daarna aan met hun Windows-gebruikersnaam (`jan`, `DOMEIN\jan`) of hun e-mailadres
+en hun Windows-wachtwoord, en komen bij hun eerste
 aanmelding vanzelf in de lijst onder Gebruikers. Wie uit de groep gaat, kan niet meer binnen.
 De beheerder met e-mail en wachtwoord blijft werken, ook als AD onbereikbaar is.
 

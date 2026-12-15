@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     ad_base_dn: str = ""  # leeg = afgeleid van ad_domain (DC=dmcorne,DC=local)
     ad_group: str = ""  # enkel leden van deze AD-groep mogen binnen (leeg = alle domeingebruikers)
     ad_admin_group: str = ""  # leden van deze groep worden beheerder in de app
+    # Optioneel opzoekaccount (bv. svc-portaal@corne.local) om bij een e-mailadres de Windows-gebruikersnaam
+    # te vinden. Zonder dit account werkt aanmelden met e-mail enkel als het e-mailadres ook de UPN is,
+    # als de gebruikersnaam gelijk is aan het deel voor de @, of na één aanmelding met de gebruikersnaam.
+    ad_bind_user: str = ""
+    ad_bind_password: str = ""
 
     # Documentenarchief: map waar de bestanden bewaard worden (bv. D:\\Archief op de server).
     archive_dir: str = "./archief"
